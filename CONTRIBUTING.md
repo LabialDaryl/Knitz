@@ -180,6 +180,9 @@ node -e "const fs=require('fs'),cp=require('child_process');for(const dir of['sr
 # Check the selectors against the AI sites' public pages (needs internet; opens hidden windows)
 npm run canary:selectors
 
+# Check the selectors against the AI sites' public pages (needs internet; opens hidden windows)
+npm run canary:selectors
+
 # Build installers (only when changing packaging or icons)
 npm run dist:win
 npm run dist:linux
