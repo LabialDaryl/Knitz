@@ -4,7 +4,7 @@ const { ipcRenderer, webFrame } = require('electron');
 const {
   extractPartialToolJsonFields,
   isFileInputAcceptCompatible
-} = require('./context-engine');
+} = require('./stream-parsing');
 const {
   isGooglePopupRetryPromptText,
   evaluateSsoStepAttempt

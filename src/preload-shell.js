@@ -63,7 +63,11 @@ contextBridge.exposeInMainWorld('aiHub', {
   agentListModels: (override) => ipcRenderer.invoke('agent:list-models', override),
   agentSendPrompt: (text) => ipcRenderer.invoke('agent:send', text),
   agentRespondPlan: (planId, approved) => ipcRenderer.invoke('agent:respond-plan', { planId, approved }),
-  agentRespondCommand: (cmdId, approved) => ipcRenderer.invoke('agent:respond-command', { cmdId, approved }),
+  agentRespondCommand: (cmdId, approved, options = {}) => ipcRenderer.invoke('agent:respond-command', {
+    cmdId,
+    approved,
+    confirmedHighRisk: Boolean(options && options.confirmedHighRisk)
+  }),
   agentApplyDirectDraft: () => ipcRenderer.invoke('agent:apply-direct-draft'),
   agentDismissDirectDraft: () => ipcRenderer.invoke('agent:dismiss-direct-draft'),
   agentDismissActivityCards: () => ipcRenderer.invoke('agent:dismiss-activity-cards'),

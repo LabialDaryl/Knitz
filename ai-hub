@@ -41,6 +41,11 @@ if [[ ! -x "$ELECTRON_BIN" ]]; then
   fi
 fi
 
+# Build the sandbox-ready AI-view preload when running from a source checkout
+if [[ -f "$APP_DIR/scripts/build-preload.js" && -d "$APP_DIR/node_modules/esbuild" ]] && command -v node >/dev/null 2>&1; then
+  node "$APP_DIR/scripts/build-preload.js" >/dev/null || echo "Warning: could not build the AI-view preload; AI views will run without the Chromium sandbox." >&2
+fi
+
 EXTRA_FLAGS=()
 if ! unshare -Ur true >/dev/null 2>&1; then
   EXTRA_FLAGS+=("--no-sandbox")

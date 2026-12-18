@@ -48,5 +48,8 @@ jobs:
         if: runner.os == 'Linux'
         run: bash -n ai-hub
 
+      - name: Bundle the sandboxed AI-view preload
+        run: npm run build:preload
+
       - name: Run unit tests
         run: npm test

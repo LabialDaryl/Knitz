@@ -18,6 +18,7 @@ const { readDocument, guessMimeType } = require('./document-tools');
 const { validatePlan } = require('./plan-engine');
 const { TOOLS, TOOL_DEFINITIONS } = require('./tool-schemas');
 const { formatRosterForPrompt, extractFileOperationsFromReply } = require('./multi-ai-router');
+const { buildSafeCommandEnv } = require('./command-safety');
 const { compactToolResultForWeb, shouldStopAfterCleanPlan, isBridgeRefusalReply } = require('./token-saver');
 
 const MAX_ATTACH_TOTAL_BYTES = 25 * 1024 * 1024; // 25 MB total upload cap per turn
@@ -87,9 +88,11 @@ function executeShellCommand(command, cwd, { timeoutMs = 30_000, signal = null }
   const capTimeout = Math.max(2000, Math.min(120_000, Number(timeoutMs) || 30_000));
   return new Promise((resolve) => {
     const isWin = process.platform === 'win32';
+    // Credentials (cloud tokens, API keys) are stripped so an approved command cannot read them
+    const { env } = buildSafeCommandEnv(process.env);
     const child = isWin
-      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd, windowsHide: true })
-      : spawn('/bin/sh', ['-c', command], { cwd });
+      ? spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', command], { cwd, env, windowsHide: true })
+      : spawn('/bin/sh', ['-c', command], { cwd, env });
 
     let stdout = '';
     let stderr = '';

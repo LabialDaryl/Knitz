@@ -4,3 +4,4 @@ dist/
 *.log
 AI-Account-Hub.desktop
 _site/
+src/generated/

@@ -55,6 +55,8 @@ npm start
 
 On Linux, you can also run `./ai-hub`. For data folders and other options, see [Advanced setup](docs/ADVANCED-SETUP.md).
 
+`npm start` first runs `npm run build:preload`, which bundles `src/preload-ai.js` into `src/generated/` (git-ignored). The AI views load that bundle with the Chromium sandbox on. If you start Electron another way and the bundle is missing, the app warns and runs the AI views without the sandbox. Run `npm run build:preload` after changing `preload-ai.js` or anything it imports.
+
 ## How It Works
 
 ```mermaid
@@ -115,10 +117,15 @@ ai-account-hub/
 │   ├── chromium-cookies.js   # Chromium cookie decryption and sync
 │   ├── firefox-importer.js   # Firefox profiles.ini parser and WAL SQLite cookie sync
 │   ├── preload-shell.js      # Context-isolated IPC bridge for the shell UI
-│   ├── preload-ai.js         # Preload observer inside Claude, ChatGPT, and Gemini views
+│   ├── preload-ai.js         # Preload observer inside Claude, ChatGPT, and Gemini views (bundled, sandboxed)
+│   ├── stream-parsing.js     # Pure parsing helpers shared by the main process and preload-ai.js
+│   ├── ipc-guard.js          # Sender checks for every IPC channel (shell-only vs AI-view channels)
+│   ├── web-security.js       # Preload resolution, site permissions, navigation rules for AI views
+│   ├── generated/            # Build output of scripts/build-preload.js (git-ignored)
 │   ├── agent/                # Local Project Agent (Beta)
 │   │   ├── agent-controller.js  # Config, Direct-Chat & Split-Panel orchestration, image/command hooks
 │   │   ├── agent-session.js     # Tool-call loop, refusal retry, history compaction, shell execution
+│   │   ├── command-safety.js    # run_command risk flags, credential-free env, audit log
 │   │   ├── chat-client.js       # WebView SSE/DOM tool + attachment client, BYOK OpenAI SSE client
 │   │   ├── document-tools.js    # Zero-dependency .docx/.xlsx/.pptx/.odt/.pdf extractor & .docx exporter
 │   │   ├── multi-ai-router.js   # Clause-aware provider preference parser, failover & code recovery
@@ -132,13 +139,16 @@ ai-account-hub/
 │       └── renderer.js       # State rendering, layout switching, and UI handlers
 └── test/
     ├── store.test.js         # Account store, ContextEngine, browser auth & UI contract tests
-    └── agent.test.js         # Workspace jail, plan/undo, Multi-AI, Direct-Chat & Token-Saver tests
+    ├── agent.test.js         # Workspace jail, plan/undo, Multi-AI, Direct-Chat & Token-Saver tests
+    └── security.test.js      # IPC guard, permissions, navigation, preload bundle, command safety
 ```
 
 Key rules:
 - Keep IPC and window management in `src/main.js`, state and rotation logic in `src/store.js`, and shared context logic in `src/context-engine.js`.
 - Every `document.getElementById('...')` in `src/ui/renderer.js` must match an `id="..."` in `src/ui/index.html`.
 - Keep file paths, process checks, and browser lookup cross-platform (Windows, Linux, and macOS).
+- Register IPC handlers through the guarded `ipc` object in `registerIpcHandlers()`, never `ipcMain` directly. Name channels `hub:*` or `agent:*` for the shell UI and `ai-view:*` for the AI views; `src/ipc-guard.js` enforces who may call each.
+- `preload-ai.js` and everything it imports must not require Node built-ins (`fs`, `path`, ...): it runs in the Chromium sandbox. `test/security.test.js` checks this.
 
 ## Running Tests
 

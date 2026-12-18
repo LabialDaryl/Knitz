@@ -35,6 +35,9 @@ Every local change goes through a validation and backup pipeline:
 - **Folder jailing:** The Agent cannot read, write, move, or delete anything outside your selected project folder (and blocks system/app-data roots).
 - **Simulated previews:** File changes are simulated against your real folder before touching disk. With **Auto-apply** off, you see a diff preview card before anything writes. With **Auto-apply** on, safe creates and edits apply immediately while still saving full backups.
 - **Always asks for risky actions:** Deleting files (`delete_file`) and running shell commands (`run_command`) always pause for your explicit approval, even when **Auto-apply** is on.
+- **Warns about dangerous commands:** A command that deletes folders, downloads and runs a script, needs admin rights, changes system settings, touches saved passwords or keys, or uploads data shows a red warning with the reasons. Clicking **Run** then asks you to confirm a second time.
+- **Keeps your secrets out of commands:** Commands run without credential environment variables such as API keys, cloud tokens and passwords (`*_TOKEN`, `*_SECRET`, `AWS_*`, `GITHUB_*`, ...). If a build really needs one, run that build yourself in your own terminal.
+- **Keeps a record:** Every command you approve, reject or run is written to `agent-command-audit.jsonl` in the app's data folder.
 - **One-click Undo:** Every applied batch is written to an undo journal with file backups. Click **Undo** in the top Agent bar or the **Recent edits (Undo)** sidebar list to restore previous contents. Undo checks file hashes so manual edits you made afterward are not silently overwritten.
 
 ## Saving free quota with Token-Saver

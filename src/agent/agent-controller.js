@@ -9,6 +9,7 @@ const { JournalStore, PlanExecutor, validatePlan } = require('./plan-engine');
 const { API_PRESETS, OpenAiCompatibleClient, WebViewChatClient, parseWebAgentResponse } = require('./chat-client');
 const { buildWebToolProtocolPrompt } = require('./tool-schemas');
 const { AgentSession } = require('./agent-session');
+const { assessCommandRisk, CommandAuditLog } = require('./command-safety');
 const {
   parseProviderPreferencesFromPrompt,
   selectReadyProvider,
@@ -47,6 +48,7 @@ class AgentController {
     this.journalStore = new JournalStore(path.join(dataDir, 'agent-journal'));
     this.planExecutor = new PlanExecutor(this.journalStore, { trashItem });
     this.protectedRoots = getDefaultProtectedRoots([dataDir]);
+    this.commandAudit = new CommandAuditLog(path.join(dataDir, 'agent-command-audit.jsonl'));
     this.safeStorage = safeStorage;
 
     this.getRoster = getRoster || (() => ({}));
@@ -1078,8 +1080,17 @@ class AgentController {
   _requestCommandApproval({ command, reason, cwd }, signal) {
     return new Promise((resolve) => {
       const cmdId = `cmd_${crypto.randomBytes(5).toString('hex')}`;
-      this.pendingCommand = { cmdId, command, reason, cwd };
+      const risk = assessCommandRisk(command);
+      this.pendingCommand = { cmdId, command, reason, cwd, risk };
       const settle = (approved) => {
+        this.commandAudit.record({
+          event: approved ? 'approved' : 'rejected',
+          command,
+          reason,
+          cwd,
+          risk: risk.level,
+          riskReasons: risk.reasons
+        });
         this.pendingCommand = null;
         this._pendingCommandResolver = null;
         if (signal) signal.removeEventListener('abort', onAbort);
@@ -1094,7 +1105,7 @@ class AgentController {
         }
         signal.addEventListener('abort', onAbort, { once: true });
       }
-      this._pendingCommandResolver = { cmdId, settle };
+      this._pendingCommandResolver = { cmdId, settle, riskLevel: risk.level };
       this._emitState();
     });
   }
@@ -1301,6 +1312,13 @@ class AgentController {
       onPlanExecuted: (execution) => this._recordPlanExecution(execution),
       reviewCommand: (cmdSpec, signal) => this._requestCommandApproval(cmdSpec, signal),
       onCommandExecuted: ({ command, exit_code, stdout, stderr, timed_out }) => {
+        this.commandAudit.record({
+          event: 'executed',
+          command,
+          cwd: this.config.workspaceDir,
+          exitCode: exit_code,
+          timedOut: Boolean(timed_out)
+        });
         const entry = {
           id: `msg_${crypto.randomBytes(4).toString('hex')}`,
           role: 'command_result',
@@ -1442,9 +1460,13 @@ class AgentController {
     return { ok: true };
   }
 
-  respondToCommand(cmdId, approved) {
+  respondToCommand(cmdId, approved, { confirmedHighRisk = false } = {}) {
     if (!this._pendingCommandResolver || this._pendingCommandResolver.cmdId !== cmdId) {
       return { ok: false };
+    }
+    // A flagged command needs a second, explicit confirmation from the UI before it can run
+    if (approved && this._pendingCommandResolver.riskLevel === 'high' && confirmedHighRisk !== true) {
+      return { ok: false, needsHighRiskConfirmation: true };
     }
     this._pendingCommandResolver.settle(Boolean(approved));
     return { ok: true };

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; connect-src 'none'; object-src 'none'; frame-src 'none'; worker-src 'none'; base-uri 'none'; form-action 'none';" />
   <title>AI Account Hub</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -370,7 +370,8 @@
                 <button id="btn-agent-top-cmd-approve" class="banner-btn primary small" type="button">Run</button>
               </div>
             </div>
-            <pre id="agent-top-cmd-code" class="agent-diff-block"></pre>
+            <ul id="agent-top-cmd-risk" class="agent-cmd-risk hidden"></ul>
+            <pre id="agent-top-cmd-code" class="agent-diff-block agent-cmd-code"></pre>
           </div>
 
           <div id="agent-top-draft" class="agent-dock-row hidden">
@@ -477,7 +478,8 @@
                 </div>
               </div>
               <div class="agent-plan-ops">
-                <pre id="agent-cmd-code" class="agent-diff-block"></pre>
+                <ul id="agent-cmd-risk" class="agent-cmd-risk hidden"></ul>
+                <pre id="agent-cmd-code" class="agent-diff-block agent-cmd-code"></pre>
               </div>
             </div>
 

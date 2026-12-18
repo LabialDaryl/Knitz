@@ -56,11 +56,13 @@ function getWindowsKey(userDataDir) {
   const encKey = Buffer.from(localState.os_crypt.encrypted_key, 'base64');
   if (encKey.slice(0, 5).toString() !== 'DPAPI') throw new Error('Unknown key format');
   const b64 = encKey.slice(5).toString('base64');
+  // The key travels in an environment variable, never inside the script text
   const script = 'Add-Type -AssemblyName System.Security;' +
-    `[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String('${b64}'),$null,'CurrentUser'))`;
+    '[Convert]::ToBase64String([Security.Cryptography.ProtectedData]::Unprotect([Convert]::FromBase64String($env:AIHUB_DPAPI_BLOB),$null,\'CurrentUser\'))';
   const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
     encoding: 'utf8',
-    windowsHide: true
+    windowsHide: true,
+    env: { ...process.env, AIHUB_DPAPI_BLOB: b64 }
   });
   return { kind: 'gcm', key: Buffer.from(out.trim(), 'base64') };
 }

@@ -1,0 +1,21 @@
+# Weekly dependency updates. Electron majors are grouped on their own so the security-relevant
+# runtime upgrade is reviewed (and smoke-tested) separately from routine bumps.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      electron:
+        patterns:
+          - electron
+      dev-tools:
+        patterns:
+          - electron-builder
+          - esbuild
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly

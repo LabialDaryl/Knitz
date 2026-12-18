@@ -57,6 +57,19 @@ const {
   classifyNetworkFailure,
   buildLoadFailureHtml
 } = require('./connectivity-helper');
+const {
+  createGuardedIpc,
+  sanitizeEmail,
+  sanitizeLayoutMetrics
+} = require('./ipc-guard');
+const { isSameOrInside } = require('./agent/workspace-tools');
+const {
+  resolvePreloadPath,
+  applyProviderPermissionPolicy,
+  applyShellPermissionPolicy,
+  isAllowedAiViewNavigation,
+  isSafeExternalUrl
+} = require('./web-security');
 
 const IS_TEST_SMOKE = process.argv.includes('--smoke-test');
 const CLI_DATA_DIR_ARG = process.argv.find((a) => a.startsWith('--data-dir='));
@@ -86,10 +99,40 @@ const pendingHandoffSendAcks = new Map();
 const readyWebContentsIds = new Set();
 const autoContinueInFlightKeys = new Set();
 let isAppQuitting = false;
+// Resolved at startup: the bundled, sandboxed AI-view preload (see src/web-security.js)
+let aiPreload = null;
 let isMainWindowClosing = false;
 
 // Map<"providerId::accountId", { view: WebContentsView, providerId, accountId, lastTouched: number }>
 const viewPool = new Map();
+// webContents.id -> { accountId, providerId } for every AI view and sign-in popup. Used by the IPC
+// guard so only these pages may use ai-view:* channels, and only for their own account.
+const aiViewBindings = new Map();
+const SHELL_PAGE_PATH = path.join(__dirname, 'ui', 'index.html');
+
+function bindAiWebContents(webContents, accountId, providerId) {
+  if (!webContents || webContents.isDestroyed()) return;
+  const id = webContents.id;
+  aiViewBindings.set(id, { accountId, providerId });
+  webContents.once('destroyed', () => {
+    aiViewBindings.delete(id);
+  });
+}
+
+// AI views and sign-in popups may only navigate to https pages (no file://, no custom protocols)
+function attachAiViewNavigationGuard(webContents) {
+  const guard = (event, url) => {
+    if (!isAllowedAiViewNavigation(url)) {
+      event.preventDefault();
+      console.warn(`[security] blocked AI view navigation to ${String(url).slice(0, 80)}`);
+    }
+  };
+  webContents.on('will-navigate', guard);
+  webContents.on('will-redirect', guard);
+  webContents.on('preload-error', (_e, preloadPath, error) => {
+    console.error(`[preload-error] ${path.basename(preloadPath)}: ${error && error.stack ? error.stack : error}`);
+  });
+}
 const configuredPartitions = new Set();
 let activeViewKey = null;
 
@@ -596,6 +639,7 @@ function ensurePartitionConfigured(account) {
 
   const sess = session.fromPartition(account.partition);
   sess.setUserAgent(cleanUserAgent);
+  applyProviderPermissionPolicy(sess);
 
   sess.webRequest.onCompleted((details) => {
     const hit = detectMessageOrRateLimitFromRequest(details);
@@ -926,10 +970,10 @@ function getOrCreateView(providerId, account, initialUrl = null) {
   const view = new WebContentsView({
     webPreferences: {
       partition: account.partition,
-      preload: path.join(__dirname, 'preload-ai.js'),
+      preload: aiPreload.preload,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: aiPreload.sandbox,
       spellcheck: true,
       additionalArguments: buildPreloadArgs(liveInitialAcct)
     }
@@ -942,6 +986,8 @@ function getOrCreateView(providerId, account, initialUrl = null) {
     view.setBackgroundColor('#16171a');
   } catch (_) {}
   view.webContents.setUserAgent(cleanUserAgent);
+  bindAiWebContents(view.webContents, account.id, providerId);
+  attachAiViewNavigationGuard(view.webContents);
   attachShortcutHandler(view.webContents);
 
   const popupState = {
@@ -995,17 +1041,17 @@ function getOrCreateView(providerId, account, initialUrl = null) {
           title: `Sign in: ${liveAcct.label}`,
           webPreferences: {
             partition: account.partition,
-            preload: path.join(__dirname, 'preload-ai.js'),
+            preload: aiPreload.preload,
             contextIsolation: true,
             nodeIntegration: false,
-            sandbox: false,
+            sandbox: aiPreload.sandbox,
             additionalArguments: buildPreloadArgs(liveAcct)
           }
         }
       };
     }
 
-    if (url && /^https?:\/\//i.test(url)) {
+    if (isSafeExternalUrl(url)) {
       shell.openExternal(url);
     }
     return { action: 'deny' };
@@ -1017,6 +1063,8 @@ function getOrCreateView(providerId, account, initialUrl = null) {
     popupState.lastPopupCreatedAt = Date.now();
     popupState.lastLoadError = null;
     popupWin.webContents.setUserAgent(cleanUserAgent);
+    bindAiWebContents(popupWin.webContents, account.id, providerId);
+    attachAiViewNavigationGuard(popupWin.webContents);
     attachLoadFailurePage(popupWin.webContents, providerId, {
       viewKey: key,
       accountId: account.id,
@@ -1652,15 +1700,38 @@ function initBrowserAuthManager() {
   });
 }
 
-function registerIpcHandlers() {
-  ipcMain.handle('hub:get-snapshot', () => store.getSnapshot());
+async function confirmFirefoxGoogleImport(accountCount) {
+  if (!mainWindow || mainWindow.isDestroyed()) return false;
+  const { response } = await dialog.showMessageBox(mainWindow, {
+    type: 'question',
+    buttons: ['Copy Google sign-in', 'Skip'],
+    defaultId: 1,
+    cancelId: 1,
+    noLink: true,
+    title: 'Use your Firefox Google sign-in?',
+    message: 'Copy your Google sign-in from Firefox?',
+    detail: `Firefox is signed in to Google. AI Account Hub can copy the google.com sign-in cookies from your default Firefox profile into ${accountCount === 1 ? '1 account' : `${accountCount} accounts`} that are not signed in to Google yet. Only google.com cookies are copied, and nothing is sent anywhere.`
+  });
+  return response === 0;
+}
 
-  ipcMain.handle('hub:select-provider', (_e, providerId) => {
+function registerIpcHandlers() {
+  // Every channel below goes through the sender guard: hub:* and agent:* only from the shell UI,
+  // ai-view:* only from a known AI view, for its own account. See src/ipc-guard.js.
+  const ipc = createGuardedIpc(ipcMain, {
+    getShellWebContentsId: () => (mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents.id : null),
+    shellFilePath: SHELL_PAGE_PATH,
+    getAiViewBinding: (webContentsId) => aiViewBindings.get(webContentsId) || null
+  });
+
+  ipc.handle('hub:get-snapshot', () => store.getSnapshot());
+
+  ipc.handle('hub:select-provider', (_e, providerId) => {
     switchProviderAndShow(providerId);
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:select-account', (_e, { accountId, providerId }) => {
+  ipc.handle('hub:select-account', (_e, { accountId, providerId }) => {
     const pid = providerId || store.getActiveProvider();
     store.setActiveAccount(accountId, pid);
     if (pid === store.getActiveProvider()) {
@@ -1670,11 +1741,11 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:switch-next-available', (_e, options = {}) => {
+  ipc.handle('hub:switch-next-available', (_e, options = {}) => {
     return performSmartSwitch(options);
   });
 
-  ipcMain.handle('hub:mark-cooldown', (_e, { accountId, providerId, durationHours, resetText, reason }) => {
+  ipc.handle('hub:mark-cooldown', (_e, { accountId, providerId, durationHours, resetText, reason }) => {
     const pid = providerId || store.getActiveProvider();
     const aid = accountId || store.getActiveAccount(pid)?.id;
     const acct = aid ? store.getAccountById(aid) : null;
@@ -1685,7 +1756,7 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:clear-cooldown', (_e, { accountId, providerId, resetWindowUsage = false }) => {
+  ipc.handle('hub:clear-cooldown', (_e, { accountId, providerId, resetWindowUsage = false }) => {
     const pid = providerId || store.getActiveProvider();
     if (accountId) {
       store.clearCooldown(accountId, pid, { resetWindowUsage });
@@ -1694,7 +1765,7 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:add-account', async (_e, { label, email, source = 'manual', openGoogleSso = false, browserId = null, reuseUntouchedFirst = false } = {}) => {
+  ipc.handle('hub:add-account', async (_e, { label, email, source = 'manual', openGoogleSso = false, browserId = null, reuseUntouchedFirst = false } = {}) => {
     let account = null;
     let created = false;
     // A brand-new install starts with an empty "Account 1": use it instead of adding "Account 2"
@@ -1719,7 +1790,7 @@ function registerIpcHandlers() {
     return { account, created, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:add-bulk-accounts', (_e, rawText) => {
+  ipc.handle('hub:add-bulk-accounts', (_e, rawText) => {
     const { added, skippedCount } = store.addBulkAccounts(rawText, { source: 'bulk' });
     if (added.length > 0) {
       store.setActiveAccount(added[0].id, store.getActiveProvider());
@@ -1729,7 +1800,7 @@ function registerIpcHandlers() {
     return { addedCount: added.length, skippedCount, added, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:update-account', (_e, { accountId, patch }) => {
+  ipc.handle('hub:update-account', (_e, { accountId, patch }) => {
     const acct = store.updateAccount(accountId, patch);
     if (acct) {
       for (const entry of viewPool.values()) {
@@ -1743,7 +1814,7 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:remove-account', async (_e, accountId) => {
+  ipc.handle('hub:remove-account', async (_e, accountId) => {
     const acct = store.getAccountById(accountId);
     if (!acct) return store.getSnapshot();
     if (browserAuth && browserAuth.getActiveStatus().accountId === accountId) {
@@ -1763,7 +1834,7 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:open-google-signin', async (_e, payload) => {
+  ipc.handle('hub:open-google-signin', async (_e, payload) => {
     const accountId = typeof payload === 'string' ? payload : payload?.accountId;
     const mode = (typeof payload === 'object' && payload?.mode) ? payload.mode : 'all';
     const browserId = (typeof payload === 'object' && payload?.browserId) ? payload.browserId : null;
@@ -1784,7 +1855,7 @@ function registerIpcHandlers() {
   });
 
   // Email sign-in happens right inside the app: just open the AI's own login page
-  ipcMain.handle('hub:open-login-page', (_e, { accountId } = {}) => {
+  ipc.handle('hub:open-login-page', (_e, { accountId } = {}) => {
     const pid = store.getActiveProvider();
     const acct = store.getAccountById(accountId) || store.getActiveAccount(pid);
     if (!acct) return store.getSnapshot();
@@ -1794,7 +1865,7 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:list-browsers', () => {
+  ipc.handle('hub:list-browsers', () => {
     const browsers = detectInstalledBrowsers({ force: true }).map((b) => ({
       id: b.id,
       name: b.name,
@@ -1813,7 +1884,7 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('hub:new-chat', () => {
+  ipc.handle('hub:new-chat', () => {
     // In a saved project, keep the project. Otherwise start with a clean memory.
     if (contextEngine && contextEngine.state.activeMode !== 'project') {
       contextEngine.activateEphemeralSession({ resetEphemeral: true });
@@ -1830,18 +1901,18 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:finish-browser-signin', async () => {
+  ipc.handle('hub:finish-browser-signin', async () => {
     if (browserAuth) {
       await browserAuth.finishActiveSignIn({ closeBrowser: true });
     }
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:get-browser-auth-status', () => {
+  ipc.handle('hub:get-browser-auth-status', () => {
     return browserAuth ? browserAuth.getActiveStatus() : { active: false };
   });
 
-  ipcMain.handle('hub:list-firefox-profiles', async () => {
+  ipc.handle('hub:list-firefox-profiles', async () => {
     lastFirefoxProfilesCache = await listFirefoxProfiles();
     return lastFirefoxProfilesCache.map((p) => ({
       key: p.key,
@@ -1865,7 +1936,7 @@ function registerIpcHandlers() {
     }));
   });
 
-  ipcMain.handle('hub:use-firefox-profile', async (_e, { accountId, profileKey, action = 'open', targetProvider = null, mode = 'all' } = {}) => {
+  ipc.handle('hub:use-firefox-profile', async (_e, { accountId, profileKey, action = 'open', targetProvider = null, mode = 'all' } = {}) => {
     const pid = targetProvider || store.getActiveProvider();
     const acct = store.getAccountById(accountId) || store.getActiveAccount(pid);
     if (!acct) return { ok: false, snapshot: store.getSnapshot() };
@@ -1965,7 +2036,7 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('hub:import-firefox-profiles', async (_e, selectedKeys = null) => {
+  ipc.handle('hub:import-firefox-profiles', async (_e, selectedKeys = null) => {
     if (lastFirefoxProfilesCache.length === 0) {
       lastFirefoxProfilesCache = await listFirefoxProfiles();
     }
@@ -2026,7 +2097,7 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('hub:update-preferences', (_e, patch) => {
+  ipc.handle('hub:update-preferences', (_e, patch) => {
     store.updatePreferences(patch);
     for (const entry of viewPool.values()) {
       const acct = store.getAccountById(entry.accountId);
@@ -2036,13 +2107,13 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:update-provider-settings', (_e, { providerId, patch }) => {
+  ipc.handle('hub:update-provider-settings', (_e, { providerId, patch }) => {
     store.updateProviderSettings(providerId, patch);
     broadcastSnapshot();
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:navigate-view', (_e, action) => {
+  ipc.handle('hub:navigate-view', (_e, action) => {
     if (!activeViewKey || !viewPool.has(activeViewKey)) return;
     const { view, providerId, accountId } = viewPool.get(activeViewKey);
     const wc = view.webContents;
@@ -2065,11 +2136,11 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('hub:get-connectivity-state', () => {
+  ipc.handle('hub:get-connectivity-state', () => {
     return getConnectivitySnapshot();
   });
 
-  ipcMain.handle('hub:retry-active-view', () => {
+  ipc.handle('hub:retry-active-view', () => {
     if (ssoBatchRunner.active && ssoBatchRunner.pausedReason) {
       runCurrentSsoBatchStep();
       return { ok: true, retriedSso: true };
@@ -2090,14 +2161,14 @@ function registerIpcHandlers() {
     return { ok: true };
   });
 
-  ipcMain.handle('hub:dismiss-connectivity-error', () => {
+  ipc.handle('hub:dismiss-connectivity-error', () => {
     if (activeViewKey) viewConnectivityErrors.delete(activeViewKey);
     popupConnectivityError = null;
     broadcastConnectivityState();
     return getConnectivitySnapshot();
   });
 
-  ipcMain.on('hub:network-status-changed', (_e, { online } = {}) => {
+  ipc.on('hub:network-status-changed', (_e, { online } = {}) => {
     if (typeof online !== 'boolean') return;
     const prev = getEffectiveOnline();
     rendererOnline = online;
@@ -2110,7 +2181,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.on('ai-view:connectivity-issue', (event, { accountId, providerId, kind, title, message, codeLabel, url, isBlankRender } = {}) => {
+  ipc.on('ai-view:connectivity-issue', (event, { accountId, providerId, kind, title, message, codeLabel, url, isBlankRender } = {}) => {
     const wc = event.sender;
     if (!wc || wc.isDestroyed()) return;
     let matchedKey = null;
@@ -2155,15 +2226,15 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.handle('hub:set-layout-metrics', (_e, metrics) => {
+  ipc.handle('hub:set-layout-metrics', (_e, metrics) => {
     if (metrics && typeof metrics === 'object') {
-      layoutMetrics = { ...layoutMetrics, ...metrics };
+      layoutMetrics = { ...layoutMetrics, ...sanitizeLayoutMetrics(metrics) };
       applyActiveViewBounds();
     }
     return true;
   });
 
-  ipcMain.handle('hub:window-control', (_e, action) => {
+  ipc.handle('hub:window-control', (_e, action) => {
     if (!mainWindow || mainWindow.isDestroyed()) return false;
     if (action === 'toggle-fullscreen') {
       const next = !mainWindow.isFullScreen();
@@ -2182,7 +2253,7 @@ function registerIpcHandlers() {
     return mainWindow.isFullScreen();
   });
 
-  ipcMain.on('ai-view:ready', (event, { accountId, providerId }) => {
+  ipc.on('ai-view:ready', (event, { accountId, providerId }) => {
     readyWebContentsIds.add(event.sender.id);
     const pid = providerId || store.getActiveProvider();
     const acct = store.getAccountById(accountId);
@@ -2192,7 +2263,7 @@ function registerIpcHandlers() {
     syncViewContextMeta(event.sender, pid, accountId);
   });
 
-  ipcMain.on('ai-view:inject-and-send-ack', (_e, payload) => {
+  ipc.on('ai-view:inject-and-send-ack', (_e, payload) => {
     const id = payload && payload.requestId;
     if (!id || !pendingHandoffSendAcks.has(id)) return;
     const resolve = pendingHandoffSendAcks.get(id);
@@ -2200,7 +2271,8 @@ function registerIpcHandlers() {
     resolve(payload);
   });
 
-  ipcMain.on('ai-view:provider-authenticated', async (_e, { accountId, providerId, email }) => {
+  ipc.on('ai-view:provider-authenticated', async (_e, { accountId, providerId, email: rawEmail } = {}) => {
+    const email = sanitizeEmail(rawEmail);
     if (!accountId || !PROVIDER_IDS.includes(providerId)) return;
     const acct = store.getAccountById(accountId);
     if (!acct) return;
@@ -2214,7 +2286,7 @@ function registerIpcHandlers() {
     await refreshAccountAuthStatus(accountId);
   });
 
-  ipcMain.on('ai-view:user-turn', (_e, { accountId, providerId, text }) => {
+  ipc.on('ai-view:user-turn', (_e, { accountId, providerId, text }) => {
     if (!contextEngine || !accountId || !PROVIDER_IDS.includes(providerId)) return;
     const recorded = contextEngine.recordUserTurn({ providerId, accountId, text });
     if (recorded) {
@@ -2222,7 +2294,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.on('ai-view:stream-progress', (_e, { accountId, providerId, partialText, toolCalls, artifacts }) => {
+  ipc.on('ai-view:stream-progress', (_e, { accountId, providerId, partialText, toolCalls, artifacts }) => {
     if (!contextEngine || !accountId || !PROVIDER_IDS.includes(providerId)) return;
     contextEngine.updateInFlightStream({
       providerId,
@@ -2233,7 +2305,7 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.on('ai-view:assistant-turn', (_e, { accountId, providerId, text, toolCalls, artifacts, status, interruptReason }) => {
+  ipc.on('ai-view:assistant-turn', (_e, { accountId, providerId, text, toolCalls, artifacts, status, interruptReason }) => {
     if (agentController && accountId && providerId && status !== 'interrupted') {
       agentController.handleDirectChatAssistantTurn({
         providerName: (PROVIDERS[providerId] && PROVIDERS[providerId].name) || providerId,
@@ -2256,7 +2328,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.on('ai-view:agent-send-ack', (_e, payload) => {
+  ipc.on('ai-view:agent-send-ack', (_e, payload) => {
     const id = payload && payload.requestId;
     if (!id || !pendingAgentSendAcks.has(id)) return;
     const resolve = pendingAgentSendAcks.get(id);
@@ -2264,13 +2336,13 @@ function registerIpcHandlers() {
     resolve(payload);
   });
 
-  ipcMain.on('ai-view:agent-turn-progress', (_e, payload) => {
+  ipc.on('ai-view:agent-turn-progress', (_e, payload) => {
     if (agentController && payload && payload.requestId) {
       agentController.handleWebViewAgentProgress(payload);
     }
   });
 
-  ipcMain.on('ai-view:agent-turn-done', (_e, payload) => {
+  ipc.on('ai-view:agent-turn-done', (_e, payload) => {
     if (!agentController || !payload) return;
     if (payload.isDirectAgent) {
       const viewKey = payload.providerId && payload.accountId ? `${payload.providerId}::${payload.accountId}` : activeViewKey;
@@ -2286,7 +2358,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('ai-view:prepare-direct-agent-prompt', (_e, { accountId, providerId, userPrompt }) => {
+  ipc.handle('ai-view:prepare-direct-agent-prompt', (_e, { accountId, providerId, userPrompt }) => {
     if (!agentController || !accountId || !providerId) return { armed: false, needsWrap: false };
     return agentController.prepareDirectPrompt({
       viewKey: `${providerId}::${accountId}`,
@@ -2294,7 +2366,7 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.on('ai-view:direct-user-sent', (_e, { accountId, providerId, userPrompt }) => {
+  ipc.on('ai-view:direct-user-sent', (_e, { accountId, providerId, userPrompt }) => {
     if (!agentController || !accountId || !providerId) return;
     agentController.markDirectUserSent({
       viewKey: `${providerId}::${accountId}`,
@@ -2302,14 +2374,14 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.on('ai-view:asset-captured', (_e, payload) => {
+  ipc.on('ai-view:asset-captured', (_e, payload) => {
     if (!contextEngine || !payload || !payload.filename) return;
     contextEngine.recordAsset(payload);
     broadcastSnapshot();
   });
 
   // The user clicked "New chat" inside the AI page: start a clean memory, no questions asked
-  ipcMain.on('ai-view:new-chat-requested', (_e, payload) => {
+  ipc.on('ai-view:new-chat-requested', (_e, payload) => {
     if (agentController && payload && payload.providerId && payload.accountId) {
       agentController.clearSeededView(`${payload.providerId}::${payload.accountId}`);
     }
@@ -2324,7 +2396,7 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('ai-view:compile-handoff', (_e, { accountId, providerId, userPrompt }) => {
+  ipc.handle('ai-view:compile-handoff', (_e, { accountId, providerId, userPrompt }) => {
     if (!contextEngine) return { needed: false, combinedPrompt: userPrompt, attachments: [] };
     const pid = providerId || store.getActiveProvider();
     const aid = accountId || store.getActiveAccount(pid)?.id;
@@ -2345,7 +2417,7 @@ function registerIpcHandlers() {
     return compiled;
   });
 
-  ipcMain.handle('hub:create-project', (_e, { name, objective = '', color = null, adoptCurrentEphemeral = false, startNewChat = false } = {}) => {
+  ipc.handle('hub:create-project', (_e, { name, objective = '', color = null, adoptCurrentEphemeral = false, startNewChat = false } = {}) => {
     const project = contextEngine.createProject({
       name,
       objective,
@@ -2361,7 +2433,7 @@ function registerIpcHandlers() {
     return { project, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:select-project', (_e, { projectId, startNewChat = false } = {}) => {
+  ipc.handle('hub:select-project', (_e, { projectId, startNewChat = false } = {}) => {
     const project = contextEngine.selectProject(projectId);
     if (startNewChat && activeViewKey && viewPool.has(activeViewKey)) {
       const { view, providerId, accountId } = viewPool.get(activeViewKey);
@@ -2371,7 +2443,7 @@ function registerIpcHandlers() {
     return { project, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:start-ephemeral-session', (_e, { resetEphemeral = false, startNewChat = true } = {}) => {
+  ipc.handle('hub:start-ephemeral-session', (_e, { resetEphemeral = false, startNewChat = true } = {}) => {
     contextEngine.activateEphemeralSession({ resetEphemeral });
     if (startNewChat && activeViewKey && viewPool.has(activeViewKey)) {
       const { view, providerId, accountId } = viewPool.get(activeViewKey);
@@ -2381,25 +2453,25 @@ function registerIpcHandlers() {
     return { snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:update-project', (_e, { projectId, patch }) => {
+  ipc.handle('hub:update-project', (_e, { projectId, patch }) => {
     const updated = contextEngine.updateProject(projectId, patch);
     broadcastSnapshot();
     return { project: updated, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:delete-project', (_e, projectId) => {
+  ipc.handle('hub:delete-project', (_e, projectId) => {
     const deleted = contextEngine.deleteProject(projectId);
     broadcastSnapshot();
     return { deleted, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:remove-context-artifact', (_e, { contextId, artifactKey }) => {
+  ipc.handle('hub:remove-context-artifact', (_e, { contextId, artifactKey }) => {
     contextEngine.removeArtifact(contextId, artifactKey);
     broadcastSnapshot();
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:preview-context-handoff', (_e, { userPrompt = '', providerId = null, accountId = null } = {}) => {
+  ipc.handle('hub:preview-context-handoff', (_e, { userPrompt = '', providerId = null, accountId = null } = {}) => {
     const pid = providerId || store.getActiveProvider();
     const aid = accountId || store.getActiveAccount(pid)?.id || '';
     return contextEngine.compileHandoffForView({
@@ -2409,7 +2481,7 @@ function registerIpcHandlers() {
     });
   });
 
-  ipcMain.handle('hub:resume-interrupted-turn', async () => {
+  ipc.handle('hub:resume-interrupted-turn', async () => {
     if (!contextEngine) {
       return { ok: false, error: 'Nothing to continue right now', snapshot: store.getSnapshot() };
     }
@@ -2489,7 +2561,7 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.handle('hub:dismiss-interrupted-turn', () => {
+  ipc.handle('hub:dismiss-interrupted-turn', () => {
     if (contextEngine) {
       contextEngine.clearInterruptedBanner();
       broadcastSnapshot();
@@ -2497,7 +2569,7 @@ function registerIpcHandlers() {
     return store.getSnapshot();
   });
 
-  ipcMain.handle('hub:export-project-bundle', (_e, contextId) => {
+  ipc.handle('hub:export-project-bundle', (_e, contextId) => {
     if (!contextEngine) return null;
     const ctx = contextId === 'ephemeral_active'
       ? contextEngine.state.ephemeralSession
@@ -2515,7 +2587,8 @@ function registerIpcHandlers() {
     };
   });
 
-  ipcMain.on('ai-view:detected-email', (_e, { accountId, email }) => {
+  ipc.on('ai-view:detected-email', (_e, { accountId, email: rawEmail } = {}) => {
+    const email = sanitizeEmail(rawEmail);
     if (!accountId || !email) return;
     const acct = store.getAccountById(accountId);
     if (!acct) return;
@@ -2525,17 +2598,21 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.on('ai-view:remote-usage', (_e, { accountId, providerId, percent, label }) => {
+  ipc.on('ai-view:remote-usage', (_e, { accountId, providerId, percent, label } = {}) => {
     if (!accountId || !PROVIDER_IDS.includes(providerId)) return;
-    store.updateRemoteUsage(accountId, providerId, { percent, label });
+    const pct = percent == null || percent === '' ? NaN : Number(percent);
+    store.updateRemoteUsage(accountId, providerId, {
+      percent: Number.isFinite(pct) ? Math.max(0, Math.min(100, pct)) : null,
+      label: typeof label === 'string' ? label.slice(0, 160) : undefined
+    });
     broadcastSnapshot();
   });
 
-  ipcMain.on('ai-view:limit-detected', (_e, payload) => {
+  ipc.on('ai-view:limit-detected', (_e, payload) => {
     handleDetectedRateLimit(payload);
   });
 
-  ipcMain.on('ai-view:sso-gate-detected', (_e, { accountId, providerId, reason }) => {
+  ipc.on('ai-view:sso-gate-detected', (_e, { accountId, providerId, reason }) => {
     if (!ssoBatchRunner.active) return;
     const curStep = ssoBatchRunner.steps[ssoBatchRunner.index];
     if (curStep && curStep.accountId === accountId && curStep.providerId === providerId) {
@@ -2546,7 +2623,7 @@ function registerIpcHandlers() {
 
   // Synthesize a trusted mouse click inside the active WebContentsView or child OAuth popup
   // so Chromium grants transient user activation for OAuth `window.open()` popups.
-  ipcMain.handle(
+  ipc.handle(
     'ai-view:trusted-click',
     async (event, { x, y, canHitPoint = false, isRetry = false, previousClickAt = 0 } = {}) => {
       const wc = event.sender;
@@ -2609,17 +2686,21 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle('hub:start-sso-batch', async () => {
+  ipc.handle('hub:start-sso-batch', async () => {
     // First, if default-release Firefox profile has Google cookies, seed any un-synced accounts automatically
     const defaultProf = findDefaultReleaseFirefoxProfile();
     if (defaultProf && defaultProf.dir) {
       try {
         const { cookies } = await extractProfileCookiesAndEmail(defaultProf.dir);
         const ffAuth = hasAuthenticatedProviderCookies(cookies);
-        if (ffAuth.google && cookies.length > 0) {
-          const googleOnlyCookies = cookies.filter((c) => String(c.host || '').toLowerCase().endsWith('google.com'));
-          for (const acct of store.getAccounts()) {
-            if (!acct.authStatus.google && googleOnlyCookies.length > 0) {
+        const googleOnlyCookies = cookies.filter((c) => String(c.host || '').toLowerCase().endsWith('google.com'));
+        const unsyncedAccounts = store.getAccounts().filter((a) => !a.authStatus.google);
+        // Copying the user's Google sign-in out of Firefox is never done silently
+        const consented = ffAuth.google && googleOnlyCookies.length > 0 && unsyncedAccounts.length > 0
+          && await confirmFirefoxGoogleImport(unsyncedAccounts.length);
+        if (consented) {
+          for (const acct of unsyncedAccounts) {
+            if (googleOnlyCookies.length > 0) {
               ensurePartitionConfigured(acct);
               const sess = session.fromPartition(acct.partition);
               await importCookiesIntoElectronSession(sess, googleOnlyCookies);
@@ -2668,31 +2749,31 @@ function registerIpcHandlers() {
     return { started: true, totalSteps: steps.length, snapshot: store.getSnapshot() };
   });
 
-  ipcMain.handle('hub:retry-sso-batch-step', () => {
+  ipc.handle('hub:retry-sso-batch-step', () => {
     if (!ssoBatchRunner.active) return { active: false };
     runCurrentSsoBatchStep();
     return { active: ssoBatchRunner.active };
   });
 
-  ipcMain.handle('hub:skip-sso-batch-step', () => {
+  ipc.handle('hub:skip-sso-batch-step', () => {
     if (!ssoBatchRunner.active) return { active: false };
     ssoBatchRunner.index++;
     runCurrentSsoBatchStep();
     return { active: ssoBatchRunner.active };
   });
 
-  ipcMain.handle('hub:stop-sso-batch', () => {
+  ipc.handle('hub:stop-sso-batch', () => {
     stopSsoBatchRunner('Stopped SSO auto-connect queue');
     return { active: false };
   });
 
   /* ---------- Agent (Beta) Workspace IPC ---------- */
 
-  ipcMain.handle('agent:get-state', () => {
+  ipc.handle('agent:get-state', () => {
     return agentController ? agentController.getState() : null;
   });
 
-  ipcMain.handle('agent:pick-directory', async () => {
+  ipc.handle('agent:pick-directory', async () => {
     if (!mainWindow || mainWindow.isDestroyed() || !agentController) return { canceled: true };
     const prevOverlay = layoutMetrics.overlayOpen;
     layoutMetrics.overlayOpen = true;
@@ -2714,31 +2795,41 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('agent:select-directory', (_e, dirPath) => {
-    return agentController ? agentController.selectDirectory(dirPath) : { ok: false };
+  // The renderer may only switch to a folder the user already picked through the native dialog
+  ipc.handle('agent:select-directory', (_e, dirPath) => {
+    if (!agentController) return { ok: false };
+    const recent = (agentController.config.recentDirs || []).map((d) => path.resolve(d));
+    const wanted = typeof dirPath === 'string' ? path.resolve(dirPath) : '';
+    const known = recent.some((d) => (process.platform === 'win32' ? d.toLowerCase() === wanted.toLowerCase() : d === wanted));
+    if (!known) return { ok: false, error: 'Pick the folder with Browse first.' };
+    return agentController.selectDirectory(wanted);
   });
 
-  ipcMain.handle('agent:remove-recent-dir', (_e, dirPath) => {
+  ipc.handle('agent:remove-recent-dir', (_e, dirPath) => {
     return agentController ? agentController.removeRecentDirectory(dirPath) : null;
   });
 
-  ipcMain.handle('agent:refresh-workspace', () => {
+  ipc.handle('agent:refresh-workspace', () => {
     return agentController ? agentController.refreshWorkspace() : null;
   });
 
-  ipcMain.handle('agent:open-in-explorer', async (_e, targetPath) => {
+  ipc.handle('agent:open-in-explorer', async (_e, targetPath) => {
     if (!agentController) return false;
-    const dir = targetPath || agentController.config.workspaceDir;
-    if (!dir || !fs.existsSync(dir)) return false;
+    const root = agentController.config.workspaceDir;
+    if (!root) return false;
+    // Only folders inside the current project; shell.openPath would otherwise launch any file
+    const dir = typeof targetPath === 'string' && targetPath ? path.resolve(root, targetPath) : root;
+    if (!isSameOrInside(dir, root)) return false;
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return false;
     await shell.openPath(dir);
     return true;
   });
 
-  ipcMain.handle('agent:update-config', (_e, patch) => {
+  ipc.handle('agent:update-config', (_e, patch) => {
     return agentController ? agentController.updateConfig(patch) : null;
   });
 
-  ipcMain.handle('agent:list-models', async (_e, override) => {
+  ipc.handle('agent:list-models', async (_e, override) => {
     if (!agentController) return { ok: false, error: 'Agent not initialized.' };
     try {
       return await agentController.listApiModels(override);
@@ -2747,43 +2838,45 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('agent:send', (_e, text) => {
+  ipc.handle('agent:send', (_e, text) => {
     return agentController ? agentController.sendPrompt(text) : { ok: false, error: 'Agent not initialized.' };
   });
 
-  ipcMain.handle('agent:respond-plan', (_e, { planId, approved }) => {
+  ipc.handle('agent:respond-plan', (_e, { planId, approved }) => {
     return agentController ? agentController.respondToPlan(planId, approved) : { ok: false };
   });
 
-  ipcMain.handle('agent:respond-command', (_e, { cmdId, approved }) => {
-    return agentController ? agentController.respondToCommand(cmdId, approved) : { ok: false };
+  ipc.handle('agent:respond-command', (_e, { cmdId, approved, confirmedHighRisk = false } = {}) => {
+    return agentController
+      ? agentController.respondToCommand(cmdId, approved, { confirmedHighRisk: confirmedHighRisk === true })
+      : { ok: false };
   });
 
-  ipcMain.handle('agent:apply-direct-draft', () => {
+  ipc.handle('agent:apply-direct-draft', () => {
     return agentController ? agentController.openDirectDraftForApproval() : { ok: false };
   });
 
-  ipcMain.handle('agent:dismiss-direct-draft', () => {
+  ipc.handle('agent:dismiss-direct-draft', () => {
     return agentController ? agentController.dismissDirectDraft() : null;
   });
 
-  ipcMain.handle('agent:dismiss-activity-cards', () => {
+  ipc.handle('agent:dismiss-activity-cards', () => {
     return agentController ? agentController.dismissActivityCards() : null;
   });
 
-  ipcMain.handle('agent:fresh-chat', () => {
+  ipc.handle('agent:fresh-chat', () => {
     return agentController ? agentController.startFreshChat() : { ok: false };
   });
 
-  ipcMain.handle('agent:stop', () => {
+  ipc.handle('agent:stop', () => {
     return agentController ? agentController.stopRun() : null;
   });
 
-  ipcMain.handle('agent:reset', () => {
+  ipc.handle('agent:reset', () => {
     return agentController ? agentController.resetChat() : null;
   });
 
-  ipcMain.handle('agent:undo', (_e, txId) => {
+  ipc.handle('agent:undo', (_e, txId) => {
     return agentController ? agentController.undoTransaction(txId) : { ok: false };
   });
 }
@@ -2804,11 +2897,24 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload-shell.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: true
     }
   });
 
   mainWindow.setMenuBarVisibility(false);
+  // The shell UI never navigates away from index.html, and never opens app windows of its own:
+  // web links go to the system browser.
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    event.preventDefault();
+    if (isSafeExternalUrl(url)) shell.openExternal(url);
+  });
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (isSafeExternalUrl(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('preload-error', (_e, preloadPath, error) => {
+    console.error(`[preload-error] ${path.basename(preloadPath)}: ${error && error.stack ? error.stack : error}`);
+  });
   attachShortcutHandler(mainWindow.webContents);
 
   mainWindow.loadFile(path.join(__dirname, 'ui', 'index.html'));
@@ -3198,7 +3304,16 @@ function initAgentController() {
   });
 }
 
+// No page in this app embeds <webview>; refuse it so a compromised page cannot create one
+app.on('web-contents-created', (_event, contents) => {
+  contents.on('will-attach-webview', (event) => {
+    event.preventDefault();
+  });
+});
+
 app.whenReady().then(() => {
+  aiPreload = resolvePreloadPath('preload-ai.js', { isPackaged: app.isPackaged });
+  applyShellPermissionPolicy(session.defaultSession);
   contextEngine = new ContextEngine(path.join(DATA_DIR, 'context'));
   store = new AccountStore(path.join(DATA_DIR, 'state.json'), contextEngine);
   initBrowserAuthManager();

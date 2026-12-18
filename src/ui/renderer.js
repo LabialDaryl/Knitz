@@ -98,6 +98,7 @@
   const chkAgentWatchDirect = $('chk-agent-watch-direct');
   const agentCmdCardEl = $('agent-cmd-card');
   const agentCmdReasonEl = $('agent-cmd-reason');
+  const agentCmdRiskEl = $('agent-cmd-risk');
   const agentCmdCodeEl = $('agent-cmd-code');
   const agentDirectDraftBarEl = $('agent-direct-draft-bar');
   const agentDirectDraftTitleEl = $('agent-direct-draft-title');
@@ -127,6 +128,7 @@
   const agentTopPlanOpsEl = $('agent-top-plan-ops');
   const agentTopCmdEl = $('agent-top-cmd');
   const agentTopCmdReasonEl = $('agent-top-cmd-reason');
+  const agentTopCmdRiskEl = $('agent-top-cmd-risk');
   const agentTopCmdCodeEl = $('agent-top-cmd-code');
   const agentTopDraftEl = $('agent-top-draft');
   const agentTopDraftTitleEl = $('agent-top-draft-title');
@@ -207,6 +209,28 @@
   }
 
   /** Only touch the DOM when the markup actually changed (keeps hover states and avoids flicker) */
+  function renderCommandRisk(el, risk) {
+    if (!el) return;
+    const reasons = risk && Array.isArray(risk.reasons) ? risk.reasons : [];
+    el.classList.toggle('hidden', reasons.length === 0);
+    el.classList.toggle('notice', Boolean(risk) && risk.level !== 'high');
+    setHtml(el, reasons.map((r) => `<li>${escapeHtml(r)}</li>`).join(''));
+  }
+
+  async function approvePendingCommand() {
+    const cmd = agentState && agentState.pendingCommand;
+    if (!cmd) return;
+    let confirmedHighRisk = false;
+    if (cmd.risk && cmd.risk.level === 'high') {
+      const list = (cmd.risk.reasons || []).map((r) => `- ${r}`).join('\n');
+      confirmedHighRisk = window.confirm(
+        `This command may be dangerous:\n${list}\n\nRun it anyway?\n\n${String(cmd.command || '').slice(0, 600)}`
+      );
+      if (!confirmedHighRisk) return;
+    }
+    await window.aiHub.agentRespondCommand(cmd.cmdId, true, { confirmedHighRisk });
+  }
+
   function setHtml(el, html) {
     if (lastHtml.get(el) === html) return;
     lastHtml.set(el, html);
@@ -1389,6 +1413,7 @@
     if (showTopCmd) {
       agentTopCmdReasonEl.textContent = `${st.pendingCommand.reason || 'Run command'} · cwd: ${st.pendingCommand.cwd || ''}`;
       agentTopCmdCodeEl.textContent = st.pendingCommand.command || '';
+      renderCommandRisk(agentTopCmdRiskEl, st.pendingCommand.risk);
     }
 
     agentTopDraftEl.classList.toggle('hidden', !showTopDraft);
@@ -1401,7 +1426,7 @@
     if (showTopResult) {
       if (st.lastImagePreview) {
         setHtml(agentTopResultBodyEl, `
-          ${st.lastImagePreview.dataUrl ? `<img src="${st.lastImagePreview.dataUrl}" alt="${escapeHtml(st.lastImagePreview.relativePath || 'Image')}" />` : ''}
+          ${st.lastImagePreview.dataUrl ? `<img src="${escapeHtml(st.lastImagePreview.dataUrl)}" alt="${escapeHtml(st.lastImagePreview.relativePath || 'Image')}" />` : ''}
           <span>${escapeHtml(st.lastImagePreview.text || '')}</span>
         `);
       } else if (st.lastCommandOutput) {
@@ -1626,7 +1651,7 @@
           return `
             <div class="agent-msg image_result">
               <span>${escapeHtml(m.text)}</span>
-              ${m.dataUrl ? `<img class="agent-img-preview" src="${m.dataUrl}" alt="${escapeHtml(m.relativePath || 'Generated image')}" />` : ''}
+              ${m.dataUrl ? `<img class="agent-img-preview" src="${escapeHtml(m.dataUrl)}" alt="${escapeHtml(m.relativePath || 'Generated image')}" />` : ''}
             </div>`;
         }
         if (m.role === 'command_result') {
@@ -1678,6 +1703,7 @@
       agentCmdCardEl.classList.remove('hidden');
       agentCmdReasonEl.textContent = `${st.pendingCommand.reason || 'Run command'} · cwd: ${st.pendingCommand.cwd || ''}`;
       agentCmdCodeEl.textContent = st.pendingCommand.command || '';
+      renderCommandRisk(agentCmdRiskEl, st.pendingCommand.risk);
     } else {
       agentCmdCardEl.classList.add('hidden');
     }
@@ -1863,11 +1889,7 @@
       await window.aiHub.agentRespondPlan(agentState.pendingPlan.planId, false);
     }
   });
-  $('btn-agent-cmd-approve').addEventListener('click', async () => {
-    if (agentState && agentState.pendingCommand) {
-      await window.aiHub.agentRespondCommand(agentState.pendingCommand.cmdId, true);
-    }
-  });
+  $('btn-agent-cmd-approve').addEventListener('click', approvePendingCommand);
   $('btn-agent-cmd-reject').addEventListener('click', async () => {
     if (agentState && agentState.pendingCommand) {
       await window.aiHub.agentRespondCommand(agentState.pendingCommand.cmdId, false);
@@ -1936,11 +1958,7 @@
       await window.aiHub.agentRespondPlan(agentState.pendingPlan.planId, false);
     }
   });
-  $('btn-agent-top-cmd-approve').addEventListener('click', async () => {
-    if (agentState && agentState.pendingCommand) {
-      await window.aiHub.agentRespondCommand(agentState.pendingCommand.cmdId, true);
-    }
-  });
+  $('btn-agent-top-cmd-approve').addEventListener('click', approvePendingCommand);
   $('btn-agent-top-cmd-reject').addEventListener('click', async () => {
     if (agentState && agentState.pendingCommand) {
       await window.aiHub.agentRespondCommand(agentState.pendingCommand.cmdId, false);
