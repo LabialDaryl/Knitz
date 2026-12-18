@@ -19,10 +19,7 @@
 const PROVIDER_HOSTS = {
   claude: ['claude.ai'],
   gpt: ['chatgpt.com'],
-  gemini: ['gemini.google.com'],
-  deepseek: ['chat.deepseek.com'],
-  qwen: ['chat.qwen.ai'],
-  grok: ['grok.com']
+  gemini: ['gemini.google.com']
 };
 
 // URL paths of chat screens, where the prompt box must be on the page (not settings, etc.)
