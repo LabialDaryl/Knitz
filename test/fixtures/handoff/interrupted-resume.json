@@ -1,0 +1,70 @@
+{
+  "withPrompt": {
+    "needed": true,
+    "isDelta": false,
+    "handoffText": "[Shared Workspace Context (Active Workspace Session | Rev 2)]\n\nObjective: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\n\nKey Constraints & Decisions:\n- Build an HTML dashboard and a Python script export_data.py to compute weekly revenue.\n- Never use external CSS frameworks.\n\nINTERRUPTED STATE (Rate limit hit on claude mid-execution):\nTriggering Prompt: \"Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\"\nInterrupted Tool Call [repl: export_data.py]:\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\nPartial Assistant Output Before Cutoff:\nI created the base layout:\n[Artifact: index.html]\nInstruction: Do NOT redo already-completed work from scratch; resume seamlessly from this state.\n\nActive Project Files / Artifacts:\n### export_data.py (v1, 5 lines, PARTIAL/INTERRUPTED at line 5)\n[Continue export_data.py from line 5 below without rewriting already-written lines]\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\n\n### index.html (v1, 2 lines)\n```html\n<!DOCTYPE html>\n<html><body><main id=\"app\">Dashboard</main></body></html>\n```\n\nLatest Turn Context:\nUser: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\nAssistant (claude): I created the base layout: [Artifact: index.html]",
+    "combinedPrompt": "[Shared Workspace Context (Active Workspace Session | Rev 2)]\n\nObjective: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\n\nKey Constraints & Decisions:\n- Build an HTML dashboard and a Python script export_data.py to compute weekly revenue.\n- Never use external CSS frameworks.\n\nINTERRUPTED STATE (Rate limit hit on claude mid-execution):\nTriggering Prompt: \"Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\"\nInterrupted Tool Call [repl: export_data.py]:\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\nPartial Assistant Output Before Cutoff:\nI created the base layout:\n[Artifact: index.html]\nInstruction: Do NOT redo already-completed work from scratch; resume seamlessly from this state.\n\nActive Project Files / Artifacts:\n### export_data.py (v1, 5 lines, PARTIAL/INTERRUPTED at line 5)\n[Continue export_data.py from line 5 below without rewriting already-written lines]\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\n\n### index.html (v1, 2 lines)\n```html\n<!DOCTYPE html>\n<html><body><main id=\"app\">Dashboard</main></body></html>\n```\n\nLatest Turn Context:\nUser: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\nAssistant (claude): I created the base layout: [Artifact: index.html]\n\n---\nContinue seamlessly from the context above and respond directly to my next message:\n\nFinish export_data.py",
+    "attachments": [
+      {
+        "filename": "export_data.py",
+        "mimeType": "text/plain",
+        "contentChars": 81,
+        "hasBase64": false
+      },
+      {
+        "filename": "index.html",
+        "mimeType": "text/plain",
+        "contentChars": 73,
+        "hasBase64": false
+      }
+    ],
+    "stats": {
+      "rawChars": 1495,
+      "compiledChars": 1495,
+      "estimatedTokens": 374,
+      "savedPercent": 0,
+      "includedArtifactCount": 2,
+      "omittedArtifactCount": 0,
+      "includedAssetCount": 0,
+      "omittedServedAssetCount": 0,
+      "partialFileCount": 1,
+      "prioritizedNewAttachmentCount": 1,
+      "includedToolCallCount": 0,
+      "hasInterruptedState": true
+    }
+  },
+  "resumeOnly": {
+    "needed": true,
+    "isDelta": false,
+    "handoffText": "[Shared Workspace Context (Active Workspace Session | Rev 2)]\n\nObjective: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\n\nKey Constraints & Decisions:\n- Build an HTML dashboard and a Python script export_data.py to compute weekly revenue.\n- Never use external CSS frameworks.\n\nINTERRUPTED STATE (Rate limit hit on claude mid-execution):\nTriggering Prompt: \"Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\"\nInterrupted Tool Call [repl: export_data.py]:\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\nPartial Assistant Output Before Cutoff:\nI created the base layout:\n[Artifact: index.html]\nInstruction: Do NOT redo already-completed work from scratch; resume seamlessly from this state.\n\nActive Project Files / Artifacts:\n### export_data.py (v1, 5 lines, PARTIAL/INTERRUPTED at line 5)\n[Continue export_data.py from line 5 below without rewriting already-written lines]\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\n\n### index.html (v1, 2 lines)\n```html\n<!DOCTYPE html>\n<html><body><main id=\"app\">Dashboard</main></body></html>\n```\n\nLatest Turn Context:\nUser: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\nAssistant (claude): I created the base layout: [Artifact: index.html]",
+    "combinedPrompt": "[Shared Workspace Context (Active Workspace Session | Rev 2)]\n\nObjective: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\n\nKey Constraints & Decisions:\n- Build an HTML dashboard and a Python script export_data.py to compute weekly revenue.\n- Never use external CSS frameworks.\n\nINTERRUPTED STATE (Rate limit hit on claude mid-execution):\nTriggering Prompt: \"Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\"\nInterrupted Tool Call [repl: export_data.py]:\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\nPartial Assistant Output Before Cutoff:\nI created the base layout:\n[Artifact: index.html]\nInstruction: Do NOT redo already-completed work from scratch; resume seamlessly from this state.\n\nActive Project Files / Artifacts:\n### export_data.py (v1, 5 lines, PARTIAL/INTERRUPTED at line 5)\n[Continue export_data.py from line 5 below without rewriting already-written lines]\n```python\nimport json\n\ndef export_weekly(records):\n    grouped = {}\n    for rec in records:\n```\n\n### index.html (v1, 2 lines)\n```html\n<!DOCTYPE html>\n<html><body><main id=\"app\">Dashboard</main></body></html>\n```\n\nLatest Turn Context:\nUser: Build an HTML dashboard and a Python script export_data.py to compute weekly revenue. Never use external CSS frameworks.\nAssistant (claude): I created the base layout: [Artifact: index.html]\n\n---\nContinue seamlessly from the context above and respond directly to my next message:\n\nContinue and complete the interrupted response/script above from where it cut off, using the shared files/artifacts above without recreating already-completed work from scratch.",
+    "attachments": [
+      {
+        "filename": "export_data.py",
+        "mimeType": "text/plain",
+        "contentChars": 81,
+        "hasBase64": false
+      },
+      {
+        "filename": "index.html",
+        "mimeType": "text/plain",
+        "contentChars": 73,
+        "hasBase64": false
+      }
+    ],
+    "stats": {
+      "rawChars": 1495,
+      "compiledChars": 1495,
+      "estimatedTokens": 374,
+      "savedPercent": 0,
+      "includedArtifactCount": 2,
+      "omittedArtifactCount": 0,
+      "includedAssetCount": 0,
+      "omittedServedAssetCount": 0,
+      "partialFileCount": 1,
+      "prioritizedNewAttachmentCount": 1,
+      "includedToolCallCount": 0,
+      "hasInterruptedState": true
+    }
+  }
+}

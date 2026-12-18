@@ -1,0 +1,104 @@
+{
+  "blocks": {
+    "blocks": [
+      {
+        "key": "src_app.js",
+        "filename": "src_app.js",
+        "title": "src_app.js",
+        "language": "javascript",
+        "code": "export function add(a, b) {\n  return a + b;\n}",
+        "lineCount": 3,
+        "status": "complete"
+      },
+      {
+        "key": "landing.html",
+        "filename": "landing.html",
+        "title": "landing.html",
+        "language": "html",
+        "code": "<html><body>Hi</body></html>",
+        "lineCount": 1,
+        "status": "complete"
+      },
+      {
+        "key": "snippet.txt",
+        "filename": "snippet.txt",
+        "title": "snippet.txt",
+        "language": "txt",
+        "code": "plain block without a name",
+        "lineCount": 1,
+        "status": "complete"
+      },
+      {
+        "key": "styles.css",
+        "filename": "styles.css",
+        "title": "styles.css",
+        "language": "css",
+        "code": "body { margin: 0; }",
+        "lineCount": 1,
+        "unclosed": true,
+        "status": "interrupted"
+      }
+    ],
+    "strippedText": "Here you go!\n[Artifact: src_app.js]\n\n[Artifact: landing.html]\n\n```\nplain block without a name\n```\n[Interrupted Artifact: styles.css (1 lines captured before cutoff)]"
+  },
+  "fluff": "The fix is in parser.js.",
+  "constraints": [
+    "Never use jQuery.",
+    "Must support dark mode.",
+    "Do not add tracking.",
+    "Keep it under 50KB."
+  ],
+  "assetIntent": [
+    {
+      "intentCategory": "general",
+      "intent": "use this logo in the header",
+      "targetHints": [
+        "logo.png",
+        "logo",
+        "in",
+        "header"
+      ]
+    },
+    {
+      "intentCategory": "one_off_inspect",
+      "intent": "One-off inspection/question: why does it crash like this screenshot",
+      "targetHints": [
+        "error.png",
+        "why",
+        "does",
+        "it",
+        "crash",
+        "screenshot"
+      ]
+    },
+    {
+      "intentCategory": "general",
+      "intent": "chart this data",
+      "targetHints": [
+        "data.csv",
+        "chart",
+        "data"
+      ]
+    }
+  ],
+  "artifactMeta": [
+    {
+      "key": "scripts_build.py",
+      "filename": "scripts_build.py",
+      "title": "scripts_build.py",
+      "language": "python"
+    },
+    {
+      "key": "index.html",
+      "filename": "index.html",
+      "title": "index.html",
+      "language": "html"
+    },
+    {
+      "key": "main.txt",
+      "filename": "main.txt",
+      "title": "main.txt",
+      "language": "txt"
+    }
+  ]
+}

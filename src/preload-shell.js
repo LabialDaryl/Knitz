@@ -108,20 +108,10 @@ contextBridge.exposeInMainWorld('aiHub', {
     ipcRenderer.on('hub:browser-auth-state', listener);
     return () => ipcRenderer.removeListener('hub:browser-auth-state', listener);
   },
-  onPromptFirefoxProfile: (callback) => {
-    const listener = (_event, data) => callback(data);
-    ipcRenderer.on('hub:prompt-firefox-profile', listener);
-    return () => ipcRenderer.removeListener('hub:prompt-firefox-profile', listener);
-  },
   onViewLoading: (callback) => {
     const listener = (_event, state) => callback(state);
     ipcRenderer.on('hub:view-loading', listener);
     return () => ipcRenderer.removeListener('hub:view-loading', listener);
-  },
-  onOpenNewChatModal: (callback) => {
-    const listener = (_event, data) => callback(data);
-    ipcRenderer.on('hub:open-new-chat-modal', listener);
-    return () => ipcRenderer.removeListener('hub:open-new-chat-modal', listener);
   },
   onSsoBatchState: (callback) => {
     const listener = (_event, state) => callback(state);

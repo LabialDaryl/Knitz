@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 const fs = require('fs');
@@ -129,6 +130,9 @@ function createEmptyProviderUsage() {
   };
 }
 
+/**
+ * @param {{ id?: string, label: string, email?: string, color: string, source?: string, firefoxProfile?: any, now?: number }} options
+ */
 function createAccountObject({ id, label, email = '', color, source = 'manual', firefoxProfile = null, now = Date.now() }) {
   const acctId = id || crypto.randomBytes(6).toString('hex');
   return {
@@ -425,6 +429,9 @@ class AccountStore {
     return acct;
   }
 
+  /**
+   * @param {{ label?: string, email?: string, source?: string, firefoxProfile?: any, activate?: boolean }} [options]
+   */
   addAccount({ label, email = '', source = 'manual', firefoxProfile = null, activate = true } = {}) {
     const index = this.state.accounts.length + 1;
     const color = AVATAR_COLORS[(index - 1) % AVATAR_COLORS.length];

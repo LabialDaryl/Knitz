@@ -1,0 +1,37 @@
+{
+  // Type checking only (no build step): JSDoc types in plain JavaScript, checked by `npm run typecheck`.
+  // Opt-in per file: a file is checked when it starts with `// @ts-check` and is listed below.
+  // Add files one at a time as they are cleaned up; see CONTRIBUTING.md.
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022", "DOM"],
+    "allowJs": true,
+    "checkJs": false,
+    "noEmit": true,
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "noImplicitThis": true,
+    "alwaysStrict": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "types": ["node"]
+  },
+  "files": [
+    "src/store.js",
+    "src/ipc-guard.js",
+    "src/web-security.js",
+    "src/view-focus.js",
+    "src/stream-parsing.js",
+    "src/providers/selectors.js",
+    "src/providers/requests.js",
+    "src/handoff/artifacts.js",
+    "src/handoff/relevance.js",
+    "src/handoff/compiler.js",
+    "src/agent/command-safety.js",
+    "src/agent/workspace-tools.js",
+    "src/agent/multi-ai-router.js"
+  ]
+}

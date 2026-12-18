@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 /**
@@ -67,14 +68,14 @@ function isAiPageUrl(url) {
 /**
  * Decide whether `event` may use `channel`.
  * @param {string} channel
- * @param {Electron.IpcMainEvent | Electron.IpcMainInvokeEvent} event
+ * @param {import('electron').IpcMainEvent | import('electron').IpcMainInvokeEvent} event
  * @param {unknown} payload
  * @param {{
  *   getShellWebContentsId: () => number | null,
  *   shellFilePath: string,
  *   getAiViewBinding: (webContentsId: number) => ({ accountId: string, providerId: string } | null)
  * }} ctx
- * @returns {{ ok: true } | { ok: false, reason: string }}
+ * @returns {{ ok: boolean, reason?: string }} `reason` is set when `ok` is false
  */
 function authorizeIpcSender(channel, event, payload, ctx) {
   const sender = event && event.sender;

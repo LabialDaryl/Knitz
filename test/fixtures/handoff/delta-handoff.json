@@ -1,0 +1,28 @@
+{
+  "needed": true,
+  "isDelta": true,
+  "handoffText": "[Context Update (Active Workspace Session | Revisions 3..4)]\n\nActive Project Files / Artifacts:\n### build.py (v2, 5 lines)\n```python\nimport pathlib\n\ndef build_site():\n    out = pathlib.Path(\"dist\")\n    out.mkdir(exist_ok=True)\n```\n\nLatest Turn Context:\nUser: Make it write to dist/\nAssistant (gemini): [Artifact: build.py]",
+  "combinedPrompt": "[Context Update (Active Workspace Session | Revisions 3..4)]\n\nActive Project Files / Artifacts:\n### build.py (v2, 5 lines)\n```python\nimport pathlib\n\ndef build_site():\n    out = pathlib.Path(\"dist\")\n    out.mkdir(exist_ok=True)\n```\n\nLatest Turn Context:\nUser: Make it write to dist/\nAssistant (gemini): [Artifact: build.py]\n\n---\nContinue seamlessly from the context above and respond directly to my next message:\n\nNow add sitemap generation",
+  "attachments": [
+    {
+      "filename": "build.py",
+      "mimeType": "text/plain",
+      "contentChars": 93,
+      "hasBase64": false
+    }
+  ],
+  "stats": {
+    "rawChars": 413,
+    "compiledChars": 322,
+    "estimatedTokens": 81,
+    "savedPercent": 22,
+    "includedArtifactCount": 1,
+    "omittedArtifactCount": 0,
+    "includedAssetCount": 0,
+    "omittedServedAssetCount": 0,
+    "partialFileCount": 0,
+    "prioritizedNewAttachmentCount": 0,
+    "includedToolCallCount": 0,
+    "hasInterruptedState": false
+  }
+}

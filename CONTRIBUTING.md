@@ -110,7 +110,11 @@ ai-account-hub/
 ├── src/
 │   ├── main.js               # Electron main window, view pool, IPC, request hooks
 │   ├── store.js              # Account list, rolling-window counts, cooldown rotation
-│   ├── context-engine.js     # Cross-AI shared context, projects, tool-call recovery
+│   ├── context-engine.js     # Cross-AI shared context storage: projects, turns, uploads, tool-call recovery
+│   ├── handoff/              # Pure helpers behind the handoff to the next AI (no Node or Electron APIs)
+│   │   ├── artifacts.js      # Reading code blocks and artifacts out of a reply
+│   │   ├── relevance.js      # What a prompt is about: relevance, user rules, referenced files
+│   │   └── compiler.js       # Builds the text pasted into the next AI
 │   ├── browser-auth.js       # External browser OAuth sign-in lifecycle
 │   ├── browsers.js           # Cross-platform browser discovery
 │   ├── linux-browsers.js     # Linux native, Snap, and Flatpak browser helpers
@@ -144,11 +148,15 @@ ai-account-hub/
     ├── store.test.js         # Account store, ContextEngine, browser auth & UI contract tests
     ├── agent.test.js         # Workspace jail, plan/undo, Multi-AI, Direct-Chat & Token-Saver tests
     ├── security.test.js      # IPC guard, permissions, navigation, preload bundle, command safety
-    └── providers.test.js     # Selector registry, page health tracking, cooldown sources
+    ├── providers.test.js     # Selector registry, page health tracking, cooldown sources
+    ├── new-providers.test.js # DeepSeek, Qwen and Grok wiring, sign-in detection, upgrade of saved data
+    ├── handoff-golden.test.js # Exact handoff text for fixed conversations (fixtures in test/fixtures/handoff/)
+    ├── workspace-paths.test.js # Random-path fuzzing of the agent's project-folder jail
+    └── ipc-wiring.test.js    # Every preload call has a guarded handler of the right kind
 ```
 
 Key rules:
-- Keep IPC and window management in `src/main.js`, state and rotation logic in `src/store.js`, and shared context logic in `src/context-engine.js`.
+- Keep IPC and window management in `src/main.js`, state and rotation logic in `src/store.js`, shared context storage in `src/context-engine.js`, and handoff text building in `src/handoff/`.
 - Every `document.getElementById('...')` in `src/ui/renderer.js` must match an `id="..."` in `src/ui/index.html`.
 - Keep file paths, process checks, and browser lookup cross-platform (Windows, Linux, and macOS).
 - Register IPC handlers through the guarded `ipc` object in `registerIpcHandlers()`, never `ipcMain` directly. Name channels `hub:*` or `agent:*` for the shell UI and `ai-view:*` for the AI views; `src/ipc-guard.js` enforces who may call each.
@@ -160,8 +168,14 @@ Key rules:
 # Run unit and UI contract tests
 npm test
 
-# Check JavaScript syntax across src/, src/agent/, and src/ui/
-node -e "const fs=require('fs'),cp=require('child_process');for(const dir of['src','src/agent','src/ui']){for(const f of fs.readdirSync(dir).filter(x=>x.endsWith('.js'))){cp.execFileSync(process.execPath,['--check',dir+'/'+f],{stdio:'inherit'})}}"
+# Same tests with the coverage floor CI enforces (HTML report in coverage/)
+npm run coverage
+
+# Type-check the files that opted in with // @ts-check
+npm run typecheck
+
+# Check JavaScript syntax across src/ and its folders
+node -e "const fs=require('fs'),cp=require('child_process');for(const dir of['src','src/agent','src/ui','src/providers','src/handoff']){for(const f of fs.readdirSync(dir).filter(x=>x.endsWith('.js'))){cp.execFileSync(process.execPath,['--check',dir+'/'+f],{stdio:'inherit'})}}"
 
 # Check the selectors against the AI sites' public pages (needs internet; opens hidden windows)
 npm run canary:selectors
@@ -194,6 +208,10 @@ Don't put selectors back into `preload-ai.js`; `test/providers.test.js` checks t
 - Add tests in `test/store.test.js` (or new `*.test.js` files under `test/`).
 - Use `fs.mkdtempSync(path.join(os.tmpdir(), ...))` for temporary filesystem tests and remove temp folders afterward.
 - Cover both normal behavior and failure/edge cases.
+- **Coverage only goes up.** CI fails below the numbers in `.c8rc.json`. When your tests raise coverage, raise those numbers in the same PR.
+- **Handoff changes show up as a diff.** If you change the text sent to the next AI on purpose, run `UPDATE_GOLDEN=1 node --test test/handoff-golden.test.js` and review the changes in `test/fixtures/handoff/` before committing.
+- **Types are opt-in per file.** To type-check a file, add `// @ts-check` at its top and list it in `tsconfig.json`; fix what `npm run typecheck` reports with JSDoc, without changing behavior.
+- **Path fuzzing can be replayed.** A failure in `workspace-paths.test.js` prints its seed: rerun with `PATH_FUZZ_SEED=<seed>`.
 
 ## Making Changes
 

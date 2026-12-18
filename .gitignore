@@ -5,3 +5,4 @@ dist/
 AI-Account-Hub.desktop
 _site/
 src/generated/
+coverage/

@@ -1,3 +1,4 @@
+// @ts-check
 'use strict';
 
 /**
@@ -17,6 +18,7 @@ const path = require('path');
 const LONG_COMMAND_CHARS = 400;
 
 // Each rule: [id, regex, human-readable reason]. Matched case-insensitively against the raw command.
+/** @type {Array<[string, RegExp, string]>} [id, pattern, reason shown to the user] */
 const HIGH_RISK_RULES = [
   ['recursive-delete', /\brm\s+(-[a-z]*r[a-z]*f?|-[a-z]*f[a-z]*r|--recursive)\b/i, 'Deletes files recursively'],
   ['recursive-delete', /\bremove-item\b[^|;&\n]*-recurse\b/i, 'Deletes files recursively'],
@@ -80,6 +82,7 @@ const ALWAYS_KEEP = new Set(['PATH', 'PATHEXT', 'SYSTEMROOT', 'WINDIR', 'COMSPEC
  * @returns {{ env: Record<string, string>, removed: string[] }}
  */
 function buildSafeCommandEnv(env = process.env) {
+  /** @type {Record<string, string>} */
   const out = {};
   const removed = [];
   for (const [key, value] of Object.entries(env || {})) {
