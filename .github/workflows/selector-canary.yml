@@ -1,0 +1,87 @@
+# Weekly check that the selectors in src/providers/selectors.js still match the AI sites'
+# public pages. Opens (or updates) an issue when one stops matching, and closes it once fixed.
+# CAPTCHA pages and network errors count as inconclusive, not failures.
+name: Selector canary
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: selector-canary
+  cancel-in-progress: false
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  canary:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install dependencies (with the Electron runtime)
+        run: npm install
+
+      - name: Install a virtual display
+        run: sudo apt-get update && sudo apt-get install -y xvfb
+
+      - name: Run the canary
+        id: canary
+        run: |
+          set +e
+          xvfb-run -a npx electron --no-sandbox scripts/selector-canary.js --json=canary.json
+          echo "exit_code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Open, update or close the tracking issue
+        if: steps.canary.outputs.exit_code == '0' || steps.canary.outputs.exit_code == '1'
+        uses: actions/github-script@v7
+        env:
+          CANARY_EXIT: ${{ steps.canary.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require('fs');
+            const { owner, repo } = context.repo;
+            const title = 'Selector canary: an AI site changed its page';
+            const report = fs.existsSync('canary.json')
+              ? JSON.parse(fs.readFileSync('canary.json', 'utf8')).report
+              : 'No report was written.';
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+
+            const open = await github.paginate(github.rest.issues.listForRepo, { owner, repo, state: 'open', per_page: 100 });
+            const existing = open.find((i) => !i.pull_request && i.title === title);
+
+            if (process.env.CANARY_EXIT === '1') {
+              const body = [
+                'The weekly selector canary found a selector that no longer matches.',
+                '',
+                report,
+                '',
+                'Fix: update the feature in `src/providers/selectors.js` (newest selector first), then run',
+                '`npx electron scripts/selector-canary.js` locally.',
+                '',
+                `Run: ${runUrl}`
+              ].join('\n');
+              if (existing) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+              } else {
+                await github.rest.issues.create({ owner, repo, title, body });
+              }
+            } else if (existing) {
+              await github.rest.issues.createComment({
+                owner, repo, issue_number: existing.number,
+                body: `The selector canary passes again.\n\n${report}\n\nRun: ${runUrl}`
+              });
+              await github.rest.issues.update({ owner, repo, issue_number: existing.number, state: 'closed' });
+            }

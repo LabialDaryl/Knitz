@@ -9,7 +9,8 @@
     "prestart": "node scripts/build-preload.js",
     "start:linux": "./ai-hub",
     "build:preload": "node scripts/build-preload.js",
-    "test": "node --test test/store.test.js test/agent.test.js test/security.test.js",
+    "test": "node --test test/store.test.js test/agent.test.js test/security.test.js test/providers.test.js",
+    "canary:selectors": "electron scripts/selector-canary.js",
     "dist:win": "electron-builder --win nsis portable",
     "dist:linux": "electron-builder --linux AppImage tar.gz",
     "dist:mac": "electron-builder --mac dmg"

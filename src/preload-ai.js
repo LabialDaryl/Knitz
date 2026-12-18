@@ -12,6 +12,13 @@ const {
 const {
   classifyFetchConnectivityError
 } = require('./connectivity-helper');
+const {
+  getSelectors,
+  providerForHostname,
+  isChatPagePath,
+  isConversationPath,
+  createSelectorHealthTracker
+} = require('./providers/selectors');
 
 function parseArg(prefix) {
   const found = (process.argv || []).find((a) => a.startsWith(prefix));
@@ -132,20 +139,7 @@ let activeAgentWatch = null;
 
 function isProviderStillGenerating() {
   if (!document || !document.body) return false;
-  const stopSelectors = [
-    'button[data-testid="stop-button"]',
-    'button[data-testid="stop-generating-button"]',
-    'button[aria-label="Stop generating"]',
-    'button[aria-label="Stop response"]',
-    'button[aria-label*="Stop streaming" i]',
-    'button[aria-label*="Stop generating" i]',
-    'button[aria-label="Stop"]',
-    '[data-is-streaming="true"]',
-    '.result-streaming',
-    'mat-icon[data-mat-icon-name="stop"]',
-    '.stop-icon'
-  ];
-  for (const sel of stopSelectors) {
+  for (const sel of getSelectors('stopButton', window.location.hostname)) {
     const el = document.querySelector(sel);
     if (el && isElementVisible(el)) return true;
   }
@@ -219,16 +213,7 @@ function pickBestTurnText(sseText, domText) {
 
 function getLatestAssistantContainer() {
   if (!document || !document.body) return null;
-  const { hostname } = window.location;
-  let selectors = [];
-  if (hostname.endsWith('claude.ai')) {
-    selectors = ['.font-claude-message', '[data-testid*="assistant-message"]', '[data-is-streaming]'];
-  } else if (hostname.endsWith('chatgpt.com')) {
-    selectors = ['[data-message-author-role="assistant"]', 'article[data-testid*="conversation-turn"]'];
-  } else if (hostname.endsWith('gemini.google.com')) {
-    selectors = ['model-response', 'response-container', 'message-content'];
-  }
-  for (const sel of selectors) {
+  for (const sel of getSelectors('assistantContainer', window.location.hostname)) {
     const nodes = document.querySelectorAll(sel);
     if (nodes.length > 0) return nodes[nodes.length - 1];
   }
@@ -628,15 +613,7 @@ function tryAutoFillLoginEmail() {
 
   if (autoFilledOnThisUrl === href) return;
 
-  const selectors = [
-    'input#identifierId',
-    'input[type="email"]:not([disabled]):not([readonly])',
-    'input[name="email"]:not([disabled]):not([readonly])',
-    'input[name="username"]:not([disabled]):not([readonly])',
-    'input#email-input:not([disabled]):not([readonly])'
-  ];
-
-  for (const sel of selectors) {
+  for (const sel of getSelectors('loginEmailInput', hostname)) {
     const input = document.querySelector(sel);
     if (!input) continue;
     const rect = input.getBoundingClientRect();
@@ -1458,20 +1435,8 @@ function captureGeneratedAssetsFromDom() {
 function queryConversationDomTurns() {
   if (!document || !document.body) return { lastUserText: '', lastAssistantText: '' };
   const { hostname } = window.location;
-
-  let userSelectors = [];
-  let assistantSelectors = [];
-
-  if (hostname.endsWith('claude.ai')) {
-    userSelectors = ['[data-testid="user-message"]', '.font-user-message'];
-    assistantSelectors = ['.font-claude-message', '[data-testid*="assistant-message"]', '[data-is-streaming]'];
-  } else if (hostname.endsWith('chatgpt.com')) {
-    userSelectors = ['[data-message-author-role="user"]'];
-    assistantSelectors = ['[data-message-author-role="assistant"]'];
-  } else if (hostname.endsWith('gemini.google.com')) {
-    userSelectors = ['user-query', '.user-query-bubble-with-background', '[data-test-id*="user-query"]'];
-    assistantSelectors = ['model-response', 'message-content', '.model-response-text'];
-  }
+  const userSelectors = getSelectors('userMessage', hostname);
+  const assistantSelectors = getSelectors('assistantMessage', hostname);
 
   let lastUserText = '';
   for (const sel of userSelectors) {
@@ -1637,16 +1602,7 @@ function captureFileListAsAssets(fileList, kind = 'uploaded') {
 
 function findComposerElement() {
   if (!document) return null;
-  const candidates = [
-    '#prompt-textarea',
-    'div.ProseMirror[contenteditable="true"]',
-    'rich-textarea div.ql-editor[contenteditable="true"]',
-    'div.ql-editor[contenteditable="true"]',
-    'fieldset div[contenteditable="true"]',
-    'textarea:not([readonly]):not([disabled])',
-    'div[contenteditable="true"][role="textbox"]'
-  ];
-  for (const sel of candidates) {
+  for (const sel of getSelectors('composer', window.location.hostname)) {
     const el = document.querySelector(sel);
     if (!el) continue;
     const rect = el.getBoundingClientRect();
@@ -1657,17 +1613,7 @@ function findComposerElement() {
 
 function findSendButton() {
   if (!document) return null;
-  const selectors = [
-    'button[data-testid="send-button"]',
-    'button[aria-label="Send message"]',
-    'button[aria-label="Send Message"]',
-    'button[aria-label*="Send prompt" i]',
-    'button[aria-label*="Send" i]:not([aria-label*="feedback" i])',
-    'button[mattooltip*="Send" i]',
-    'button.send-button',
-    'button[aria-label="Send"]'
-  ];
-  for (const sel of selectors) {
+  for (const sel of getSelectors('sendButton', window.location.hostname)) {
     const btn = document.querySelector(sel);
     if (btn && !btn.disabled && isElementVisible(btn)) return btn;
   }
@@ -2349,18 +2295,7 @@ function hasHumanVerificationGate() {
   if (/just a moment|attention required|security check|verify you are human/i.test(title)) {
     return true;
   }
-  const challengeSelectors = [
-    'iframe[src*="challenges.cloudflare.com"]',
-    'iframe[src*="turnstile"]',
-    '#challenge-running',
-    '#challenge-form',
-    '#challenge-stage',
-    '[id*="cf-chl"]',
-    'iframe[src*="recaptcha"]',
-    'iframe[src*="hcaptcha"]',
-    'altcha-widget'
-  ];
-  for (const sel of challengeSelectors) {
+  for (const sel of getSelectors('humanChallenge', window.location.hostname)) {
     const el = document.querySelector(sel);
     if (el && isElementVisible(el)) return true;
   }
@@ -2792,6 +2727,48 @@ function tryAutoConnectGoogleSso() {
   }
 }
 
+/* Page layout health: tells the app when this AI's page no longer matches the selectors in
+   src/providers/selectors.js (usually after a redesign), so the user sees why handoff or the
+   agent stopped working instead of a silent failure. Only checked on signed-in chat pages. */
+const selectorHealth = createSelectorHealthTracker({ failAfter: 4 });
+
+function hasAnySelectorMatch(feature) {
+  return getSelectors(feature, window.location.hostname).some((sel) => {
+    try {
+      return Boolean(document.querySelector(sel));
+    } catch (_) {
+      return false;
+    }
+  });
+}
+
+function checkPageSelectorHealth() {
+  if (!document || !document.body) return;
+  const { hostname, pathname } = window.location;
+  const provider = providerForHostname(hostname);
+  const applicable =
+    provider === PROVIDER_ID &&
+    document.readyState === 'complete' &&
+    document.visibilityState === 'visible' &&
+    (liveAuthConfirmed || accountConfig.isProviderAuthed) &&
+    isChatPagePath(provider, pathname) &&
+    !hasHumanVerificationGate();
+  if (!applicable) return;
+
+  const verdict = selectorHealth.update({
+    composer: Boolean(findComposerElement()),
+    userMessage: isConversationPath(provider, pathname) ? hasAnySelectorMatch('userMessage') : null
+  });
+  if (verdict.changed) {
+    ipcRenderer.send('ai-view:selector-health', {
+      accountId: ACCOUNT_ID,
+      providerId: PROVIDER_ID,
+      healthy: verdict.healthy,
+      missing: verdict.missing
+    });
+  }
+}
+
 function runPeriodicChecks() {
   // If user navigated to a brand-new blank chat, clear direct-agent seeded flag so next turn seeds cleanly
   const curHref = window.location.href || '';
@@ -2819,6 +2796,9 @@ function runPeriodicChecks() {
   tryDetectSignedInEmail();
   scanForUsageAndRateLimits();
   captureDomConversationProgress({ forceFlushPartial: false });
+  try {
+    checkPageSelectorHealth();
+  } catch (_) {}
 }
 
 try {

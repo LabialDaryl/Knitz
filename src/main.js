@@ -134,6 +134,17 @@ function attachAiViewNavigationGuard(webContents) {
   });
 }
 const configuredPartitions = new Set();
+// "providerId::accountId" -> { healthy, missing, at } from the preload's page layout check
+const pageHealthByView = new Map();
+const PAGE_HEALTH_FEATURES = new Set(['composer', 'userMessage']);
+
+function getPageHealthSnapshot() {
+  return [...pageHealthByView.entries()].map(([viewKey, h]) => ({ viewKey, ...h }));
+}
+
+function broadcastPageHealth() {
+  broadcast('hub:page-health', getPageHealthSnapshot());
+}
 let activeViewKey = null;
 
 // Connectivity & load-failure tracking per WebContentsView / OAuth popup
@@ -1221,6 +1232,7 @@ function destroyViewByKey(key) {
     entry.popupState.openPopups.clear();
   }
   viewPool.delete(key);
+  if (pageHealthByView.delete(key)) broadcastPageHealth();
   viewConnectivityErrors.delete(key);
   if (activeViewKey === key) {
     activeViewKey = null;
@@ -1725,6 +1737,8 @@ function registerIpcHandlers() {
   });
 
   ipc.handle('hub:get-snapshot', () => store.getSnapshot());
+
+  ipc.handle('hub:get-page-health', () => getPageHealthSnapshot());
 
   ipc.handle('hub:select-provider', (_e, providerId) => {
     switchProviderAndShow(providerId);
@@ -2596,6 +2610,21 @@ function registerIpcHandlers() {
       store.updateAccount(accountId, { email });
       broadcastSnapshot();
     }
+  });
+
+  // The AI page no longer matches our selectors (see src/providers/selectors.js)
+  ipc.on('ai-view:selector-health', (_e, { accountId, providerId, healthy, missing } = {}) => {
+    if (!accountId || !PROVIDER_IDS.includes(providerId) || typeof healthy !== 'boolean') return;
+    const viewKey = `${providerId}::${accountId}`;
+    if (healthy) {
+      if (pageHealthByView.delete(viewKey)) broadcastPageHealth();
+      return;
+    }
+    const cleanMissing = (Array.isArray(missing) ? missing : []).filter((f) => PAGE_HEALTH_FEATURES.has(f));
+    if (cleanMissing.length === 0) return;
+    pageHealthByView.set(viewKey, { healthy: false, missing: cleanMissing, at: Date.now() });
+    console.warn(`[page-health] ${PROVIDERS[providerId].name}: cannot find ${cleanMissing.join(', ')} on the page`);
+    broadcastPageHealth();
   });
 
   ipc.on('ai-view:remote-usage', (_e, { accountId, providerId, percent, label } = {}) => {

@@ -122,6 +122,8 @@ ai-account-hub/
 │   ├── ipc-guard.js          # Sender checks for every IPC channel (shell-only vs AI-view channels)
 │   ├── web-security.js       # Preload resolution, site permissions, navigation rules for AI views
 │   ├── generated/            # Build output of scripts/build-preload.js (git-ignored)
+│   ├── providers/
+│   │   └── selectors.js      # Every CSS selector used on the Claude, ChatGPT and Gemini pages
 │   ├── agent/                # Local Project Agent (Beta)
 │   │   ├── agent-controller.js  # Config, Direct-Chat & Split-Panel orchestration, image/command hooks
 │   │   ├── agent-session.js     # Tool-call loop, refusal retry, history compaction, shell execution
@@ -140,7 +142,8 @@ ai-account-hub/
 └── test/
     ├── store.test.js         # Account store, ContextEngine, browser auth & UI contract tests
     ├── agent.test.js         # Workspace jail, plan/undo, Multi-AI, Direct-Chat & Token-Saver tests
-    └── security.test.js      # IPC guard, permissions, navigation, preload bundle, command safety
+    ├── security.test.js      # IPC guard, permissions, navigation, preload bundle, command safety
+    └── providers.test.js     # Selector registry, page health tracking, cooldown sources
 ```
 
 Key rules:
@@ -159,6 +162,9 @@ npm test
 # Check JavaScript syntax across src/, src/agent/, and src/ui/
 node -e "const fs=require('fs'),cp=require('child_process');for(const dir of['src','src/agent','src/ui']){for(const f of fs.readdirSync(dir).filter(x=>x.endsWith('.js'))){cp.execFileSync(process.execPath,['--check',dir+'/'+f],{stdio:'inherit'})}}"
 
+# Check the selectors against the AI sites' public pages (needs internet; opens hidden windows)
+npm run canary:selectors
+
 # Build installers (only when changing packaging or icons)
 npm run dist:win
 npm run dist:linux
@@ -171,6 +177,16 @@ node site/build.mjs
 The download site is published by `.github/workflows/pages.yml`. It rebuilds after every release, when release notes change, and when `site/` changes on `main`, so version numbers, file sizes and checksums never need editing by hand.
 
 Tests use `node:test` and `node:assert/strict`. CI runs on Ubuntu and Windows.
+
+### When an AI site changes its page
+
+Claude, ChatGPT and Gemini redesign their pages from time to time. When that breaks something, the app shows a "Claude changed its page" banner, and the weekly `selector-canary` workflow opens an issue.
+
+1. Open `src/providers/selectors.js` and find the feature that broke (`composer`, `userMessage`, `sendButton`, ...).
+2. Add the new selector at the **front** of its list. Keep the old ones until the old layout is gone everywhere.
+3. Run `npm test`, `npm run build:preload`, then `npm start` and try the feature on the real site.
+
+Don't put selectors back into `preload-ai.js`; `test/providers.test.js` checks that they live in the registry.
 
 ### Writing Tests
 

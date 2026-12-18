@@ -70,6 +70,9 @@ function createEmptyProviderUsage() {
     lastUsedAt: null,
     cooldownUntil: null,
     cooldownReason: null,
+    // Where cooldownUntil came from: 'provider' (the AI said when), 'user' (typed a duration),
+    // 'estimate' (worked out from the configured window), or null for older saved data
+    cooldownSource: null,
     remoteUsage: null // { percent: number|null, label: string|null, resetText: string|null, updatedAt: number }
   };
 }
@@ -545,6 +548,7 @@ class AccountStore {
         if (u && u.cooldownUntil && !isSignedIn(acct, pid)) {
           u.cooldownUntil = null;
           u.cooldownReason = null;
+          u.cooldownSource = null;
           // markCooldown stamps lastUsedAt; drop it too if no message was ever really sent
           if (!u.timestamps || u.timestamps.length === 0) u.lastUsedAt = null;
           changed = true;
@@ -601,6 +605,7 @@ class AccountStore {
     if (u.cooldownUntil && u.cooldownUntil <= now) {
       u.cooldownUntil = null;
       u.cooldownReason = null;
+      u.cooldownSource = null;
     }
     this.save();
     return u;
@@ -627,8 +632,10 @@ class AccountStore {
     const limitMs = limitHours * 3600 * 1000;
 
     let targetUntil = until;
+    let source = until ? 'provider' : null;
     if (!targetUntil && resetText) {
       targetUntil = parseDetectedResetTime(resetText, now);
+      if (targetUntil) source = 'provider';
     }
     if (!targetUntil) {
       // Check if an active rolling window started earlier and still has >= 10 mins remaining
@@ -642,10 +649,12 @@ class AccountStore {
     }
     if (!targetUntil || targetUntil <= now) {
       targetUntil = now + limitMs;
+      source = null;
     }
 
     u.cooldownUntil = targetUntil;
     u.cooldownReason = reason;
+    u.cooldownSource = source || (durationHours != null ? 'user' : 'estimate');
     if (!u.lastUsedAt) u.lastUsedAt = now;
     this.save();
     return u;
@@ -657,6 +666,7 @@ class AccountStore {
     const u = acct.usage[providerId];
     u.cooldownUntil = null;
     u.cooldownReason = null;
+    u.cooldownSource = null;
     if (resetWindowUsage) {
       u.timestamps = [];
       u.lastUsedAt = null;
@@ -713,6 +723,7 @@ class AccountStore {
         fullyFreshAt,
         remainingMs,
         cooldownReason: null,
+        cooldownSource: null,
         remoteUsage: this._freshRemoteUsage(u.remoteUsage, limitMs, now),
         percent: this._computePercent(status, windowCount, settings.messageBudget, u.remoteUsage, limitMs, now)
       };
@@ -730,6 +741,7 @@ class AccountStore {
       fullyFreshAt: resetsAt,
       remainingMs,
       cooldownReason: isCooldown ? u.cooldownReason : null,
+      cooldownSource: isCooldown ? (u.cooldownSource || null) : null,
       remoteUsage: this._freshRemoteUsage(u.remoteUsage, limitMs, now),
       percent: this._computePercent(status, windowCount, settings.messageBudget, u.remoteUsage, limitMs, now)
     };

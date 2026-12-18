@@ -162,6 +162,11 @@
   const connectivityBannerDescEl = $('connectivity-banner-desc');
   const connectivityBannerCodeEl = $('connectivity-banner-code');
   const connectivityDismissBtn = $('btn-connectivity-dismiss');
+  const pageHealthBannerEl = $('page-health-banner');
+  const pageHealthTitleEl = $('page-health-title');
+  const pageHealthDescEl = $('page-health-desc');
+  let pageHealthEntries = [];
+  const dismissedPageHealthKeys = new Set();
 
   let ssoBatchState = { active: false };
   let connectivityState = { online: navigator.onLine !== false, activeViewError: null, popupError: null };
@@ -315,6 +320,14 @@
     }
     if (base.status === 'cooldown' && base.resetsAt && base.resetsAt > now) {
       const wait = formatWait(base.resetsAt - now);
+      if (base.cooldownSource === 'estimate') {
+        // The AI did not say when messages come back: this is our guess from the usual limit window
+        return {
+          kind: 'cooldown',
+          short: `Back in about ${wait}`,
+          long: `Out of messages, back in about ${wait} (estimated: ${providerName(pid)} didn't say exactly when)`
+        };
+      }
       return { kind: 'cooldown', short: `Back in ${wait}`, long: `Out of messages, back in ${wait}` };
     }
     if (base.status === 'used' && base.fullyFreshAt && base.fullyFreshAt > now) {
@@ -703,6 +716,34 @@
     connectivityDismissBtn.classList.toggle('hidden', data.key === 'offline');
   }
 
+  const PAGE_HEALTH_PARTS = {
+    composer: 'the message box',
+    userMessage: 'the messages in this chat'
+  };
+
+  function getActivePageHealth() {
+    if (!snapshot) return null;
+    const acct = getActiveAccount();
+    if (!acct) return null;
+    const viewKey = `${snapshot.activeProvider}::${acct.id}`;
+    const entry = pageHealthEntries.find((e) => e.viewKey === viewKey && !e.healthy);
+    if (!entry) return null;
+    return { ...entry, providerId: snapshot.activeProvider, dismissKey: `${viewKey}::${entry.missing.join(',')}` };
+  }
+
+  function renderPageHealthBanner() {
+    const data = getActivePageHealth();
+    if (!data || dismissedPageHealthKeys.has(data.dismissKey)) {
+      pageHealthBannerEl.classList.add('hidden');
+      return;
+    }
+    const name = providerName(data.providerId);
+    const parts = data.missing.map((f) => PAGE_HEALTH_PARTS[f] || f).join(' or ');
+    pageHealthTitleEl.textContent = `${name} changed its page`;
+    pageHealthDescEl.textContent = `The app can't find ${parts}, so Continue here, auto-switch and Agent Mode may not work in ${name} until the app is updated. You can still chat normally.`;
+    pageHealthBannerEl.classList.remove('hidden');
+  }
+
   function renderSsoBatchBanner() {
     if (!ssoBatchState || !ssoBatchState.active) {
       ssoBatchBannerEl.classList.add('hidden');
@@ -729,6 +770,7 @@
     renderAgentUi();
     renderTopBar();
     renderConnectivityBanner();
+    renderPageHealthBanner();
     renderBrowserAuthBanner();
     renderSsoBatchBanner();
     renderRapidBanner();
@@ -1300,6 +1342,34 @@
       await window.aiHub.dismissConnectivityError();
     }
   });
+
+  $('btn-page-health-report').addEventListener('click', () => {
+    const data = getActivePageHealth();
+    if (!data) return;
+    const name = providerName(data.providerId);
+    const title = `${name} page changed: can't find ${data.missing.join(', ')}`;
+    const summary = `The app showed "${name} changed its page". Missing: ${data.missing.join(', ')}.`;
+    const url = 'https://github.com/hubforge-labs/ai-account-hub/issues/new'
+      + `?template=bug_report.yml&title=${encodeURIComponent(title)}&summary=${encodeURIComponent(summary)}`;
+    window.open(url, '_blank');
+  });
+  $('btn-page-health-dismiss').addEventListener('click', () => {
+    const data = getActivePageHealth();
+    if (data) dismissedPageHealthKeys.add(data.dismissKey);
+    pageHealthBannerEl.classList.add('hidden');
+    requestAnimationFrame(syncStageBounds);
+  });
+  if (window.aiHub.onPageHealth) {
+    window.aiHub.onPageHealth((entries) => {
+      pageHealthEntries = Array.isArray(entries) ? entries : [];
+      renderPageHealthBanner();
+      requestAnimationFrame(syncStageBounds);
+    });
+    window.aiHub.getPageHealth().then((entries) => {
+      pageHealthEntries = Array.isArray(entries) ? entries : [];
+      renderPageHealthBanner();
+    }).catch(() => {});
+  }
 
   /* ---------- projects ---------- */
 
