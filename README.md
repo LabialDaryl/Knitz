@@ -3,7 +3,7 @@
 </h1>
 
 <p align="center">
-  <b>All your Claude, ChatGPT and Gemini accounts in one app.</b><br>
+  <b>All your Claude, ChatGPT, Gemini, DeepSeek, Qwen and Grok accounts in one app.</b><br>
   Out of messages? Switch accounts, or switch AI, and keep working.
 </p>
 
@@ -43,6 +43,7 @@ Save your work as a **Project** to come back to it any day, on any account. [See
 
 - **Local Project Agent (Beta).** Pick a folder on your computer and let Claude, ChatGPT or Gemini edit code, generate images into your folder, and run approved commands — with diff previews, one-click Undo, Token-Saver, and interchangeable Direct chat / Split panel layouts. [See how Agent Mode works](docs/AGENT-MODE.md).
 - **Keeps your accounts together.** Work, school, personal. Each one stays signed in.
+- **DeepSeek, Qwen and Grok (Beta).** Sign in on their page inside the app, the same way you do in your browser. Switching accounts works like it does for the others; a few automatic features, like reading the answer for the agent, may not work yet. DeepSeek says it stores your chats on servers in China.
 - **Switches in one click.** Or press `Ctrl` + `Tab` ([all keyboard shortcuts](docs/HOW-TO-USE.md#keys-you-can-press)).
 - **Shows which accounts are ready.** If one is out of messages, you see how long to wait.
 - **Resizable workspace.** Drag the sidebar edge (or split divider) to adjust panel widths; double-click to reset.
@@ -63,7 +64,7 @@ Linux, or a developer? Read the [advanced setup](docs/ADVANCED-SETUP.md).
 ## How to use it
 
 1. Click **Add account** and sign in.
-2. Pick **Claude**, **ChatGPT** or **Gemini**.
+2. Pick **Claude**, **ChatGPT**, **Gemini**, **DeepSeek**, **Qwen** or **Grok**.
 3. Chat like you always do.
 4. Out of messages? Click **Switch account**.
 

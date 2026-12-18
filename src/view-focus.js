@@ -42,6 +42,8 @@ function resolveFocusTarget({
   return 'none';
 }
 
+const PROVIDER_SHORTCUT_ORDER = ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'grok'];
+
 function matchAppShortcut(input) {
   if (!input || input.type !== 'keyDown') return null;
 
@@ -60,9 +62,9 @@ function matchAppShortcut(input) {
   if (input.alt && !input.control && !input.meta) {
     const lower = key.toLowerCase();
     if (lower === 'l') return 'limit-switch';
-    if (lower === '1') return 'provider-claude';
-    if (lower === '2') return 'provider-gpt';
-    if (lower === '3') return 'provider-gemini';
+    // Alt+1..6 open the AIs in the order they appear in the sidebar
+    const providerIndex = ['1', '2', '3', '4', '5', '6'].indexOf(lower);
+    if (providerIndex >= 0) return `provider-${PROVIDER_SHORTCUT_ORDER[providerIndex]}`;
     if (lower === 'b') return 'toggle-sidebar';
   }
 
@@ -72,6 +74,7 @@ function matchAppShortcut(input) {
 module.exports = {
   isLayoutReadyForActiveView,
   resolveFocusTarget,
-  matchAppShortcut
+  matchAppShortcut,
+  PROVIDER_SHORTCUT_ORDER
 };
 

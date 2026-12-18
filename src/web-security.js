@@ -40,7 +40,11 @@ const PROVIDER_HOST_SUFFIXES = [
   'oaiusercontent.com',
   'google.com',
   'gstatic.com',
-  'googleusercontent.com'
+  'googleusercontent.com',
+  'deepseek.com',
+  'qwen.ai',
+  'grok.com',
+  'x.ai'
 ];
 
 function parseUrl(url) {

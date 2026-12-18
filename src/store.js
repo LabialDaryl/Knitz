@@ -15,7 +15,9 @@ const PROVIDERS = {
     color: '#D97757',
     defaultLimitHours: 5,
     defaultMessageBudget: 45,
-    description: 'Anthropic Claude (5h rolling session window)'
+    description: 'Anthropic Claude (5h rolling session window)',
+    maker: 'by Anthropic',
+    beta: false
   },
   gpt: {
     id: 'gpt',
@@ -27,7 +29,9 @@ const PROVIDERS = {
     color: '#10A37F',
     defaultLimitHours: 5,
     defaultMessageBudget: 40,
-    description: 'OpenAI ChatGPT (3h–5h rolling window)'
+    description: 'OpenAI ChatGPT (3h–5h rolling window)',
+    maker: 'by OpenAI',
+    beta: false
   },
   gemini: {
     id: 'gemini',
@@ -39,7 +43,55 @@ const PROVIDERS = {
     color: '#4E86F5',
     defaultLimitHours: 24,
     defaultMessageBudget: 50,
-    description: 'Google Gemini (daily / rolling window)'
+    description: 'Google Gemini (daily / rolling window)',
+    maker: 'by Google',
+    beta: false
+  },
+  // Beta: these sites have not been tested with signed-in accounts yet. Sign-in is detected from
+  // the page (see src/providers/selectors.js), and the limits below are rough starting points the
+  // user can change in Settings.
+  deepseek: {
+    id: 'deepseek',
+    name: 'DeepSeek',
+    shortName: 'DeepSeek',
+    url: 'https://chat.deepseek.com/',
+    homeUrl: 'https://chat.deepseek.com/',
+    loginUrl: 'https://chat.deepseek.com/sign_in',
+    color: '#4D6BFE',
+    defaultLimitHours: 24,
+    defaultMessageBudget: 100,
+    description: 'DeepSeek chat (no published message limit; daily window)',
+    maker: 'by DeepSeek',
+    beta: true,
+    notice: 'DeepSeek says it stores your chats on servers in China.'
+  },
+  qwen: {
+    id: 'qwen',
+    name: 'Qwen',
+    shortName: 'Qwen',
+    url: 'https://chat.qwen.ai/',
+    homeUrl: 'https://chat.qwen.ai/',
+    loginUrl: 'https://chat.qwen.ai/auth?action=signin',
+    color: '#615CED',
+    defaultLimitHours: 24,
+    defaultMessageBudget: 100,
+    description: 'Qwen Chat by Alibaba (daily window)',
+    maker: 'by Alibaba',
+    beta: true
+  },
+  grok: {
+    id: 'grok',
+    name: 'Grok',
+    shortName: 'Grok',
+    url: 'https://grok.com/',
+    homeUrl: 'https://grok.com/',
+    loginUrl: 'https://grok.com/',
+    color: '#9CA3AF',
+    defaultLimitHours: 2,
+    defaultMessageBudget: 15,
+    description: 'xAI Grok (short rolling window on the free plan)',
+    maker: 'by xAI',
+    beta: true
   }
 };
 
@@ -88,22 +140,12 @@ function createAccountObject({ id, label, email = '', color, source = 'manual', 
     source,
     firefoxProfile: firefoxProfile || null, // { name: string, dir: string } | null
     createdAt: now,
-    enabledProviders: {
-      claude: true,
-      gpt: true,
-      gemini: true
-    },
+    enabledProviders: Object.fromEntries(PROVIDER_IDS.map((pid) => [pid, true])),
     authStatus: {
       google: false,
-      claude: false,
-      gpt: false,
-      gemini: false
+      ...Object.fromEntries(PROVIDER_IDS.map((pid) => [pid, false]))
     },
-    usage: {
-      claude: createEmptyProviderUsage(),
-      gpt: createEmptyProviderUsage(),
-      gemini: createEmptyProviderUsage()
-    }
+    usage: Object.fromEntries(PROVIDER_IDS.map((pid) => [pid, createEmptyProviderUsage()]))
   };
 }
 
@@ -222,11 +264,7 @@ class AccountStore {
     return {
       version: 1,
       activeProvider: 'claude',
-      activeAccountByProvider: {
-        claude: firstAccount.id,
-        gpt: firstAccount.id,
-        gemini: firstAccount.id
-      },
+      activeAccountByProvider: Object.fromEntries(PROVIDER_IDS.map((pid) => [pid, firstAccount.id])),
       preferences: {
         sidebarCollapsed: false,
         autoSwitchOnLimitDetected: false,

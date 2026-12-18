@@ -2,7 +2,11 @@
 
 const { extractCodeBlocksFromMarkdown } = require('../context-engine');
 
+// Automatic picks only use the AIs the agent is tested with. DeepSeek, Qwen and Grok (beta) are
+// used when the user names them, e.g. "let deepseek do the coding".
 const PROVIDER_ORDER_CODING = ['claude', 'gpt', 'gemini'];
+const ALL_PROVIDER_IDS = ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'grok'];
+const PROVIDER_NAME_PATTERN = 'claude|chatgpt|gpt|gemini|deepseek|qwen|grok';
 const PROVIDER_ORDER_IMAGE = ['gemini', 'gpt'];
 
 /**
@@ -23,12 +27,15 @@ function parseProviderPreferencesFromPrompt(prompt = '') {
     if (tok.includes('claude')) return 'claude';
     if (tok.includes('chatgpt') || tok.includes('gpt')) return 'gpt';
     if (tok.includes('gemini')) return 'gemini';
+    if (tok.includes('deepseek')) return 'deepseek';
+    if (tok.includes('qwen')) return 'qwen';
+    if (tok.includes('grok')) return 'grok';
     return null;
   };
 
   const imgKeywordRe = /\b(?:image|images|img|photo|photos|picture|pictures|visual|visuals|illustration|illustrations|banner|hero\s+image|artwork|icon|icons|logo|logos|graphic|graphics)\b/i;
   const codeKeywordRe = /\b(?:code|coding|build|implement|write|develop|program|html|css|js|javascript|typescript|react|frontend|backend|app|site|website|landing\s+page)\b/i;
-  const providerTokenRe = /\b(claude|chatgpt|gpt|gemini)\b/gi;
+  const providerTokenRe = new RegExp(`\\b(${PROVIDER_NAME_PATTERN})\\b`, 'gi');
 
   const extractProvidersInOrder = (segment) => {
     const out = [];
@@ -68,11 +75,11 @@ function parseProviderPreferencesFromPrompt(prompt = '') {
     if (hasImg && hasCode) {
       // Both roles appear in the same clause (e.g. "use gemini for images claude for coding"):
       // bind each provider locally without crossing another provider name.
-      const nonProv = '(?:(?!\\b(?:claude|chatgpt|gpt|gemini)\\b)[^.!?;,\\n]){0,35}';
+      const nonProv = `(?:(?!\\b(?:${PROVIDER_NAME_PATTERN})\\b)[^.!?;,\\n]){0,35}`;
       const localImgFwd = new RegExp(`\\b(gemini|chatgpt|gpt)(?:\\s+(?:or|\\/)\\s*(gemini|chatgpt|gpt))?${nonProv}\\b(?:image|images|img|photo|photos|picture|visual|visuals|illustration|banner|artwork|icon|logo)\\b`, 'gi');
       const localImgRev = new RegExp(`\\b(?:image|images|photo|visual|illustration|artwork|banner|logo)${nonProv}\\b(?:with|using|via|from|in|by)\\s+(gemini|chatgpt|gpt)(?:\\s+(?:or|\\/)\\s*(gemini|chatgpt|gpt))?`, 'gi');
-      const localCodeFwd = new RegExp(`\\b(claude|chatgpt|gpt|gemini)(?:\\s+(?:or|\\/)\\s*(claude|chatgpt|gpt|gemini))?${nonProv}\\b(?:code|coding|build|implement|write|develop|program|html|css|js|frontend|backend)\\b`, 'gi');
-      const localCodeRev = new RegExp(`\\b(?:coding|code|implement|build|write)${nonProv}\\b(?:with|using|by|in)\\s+(claude|chatgpt|gpt|gemini)(?:\\s+(?:or|\\/)\\s*(claude|chatgpt|gpt|gemini))?`, 'gi');
+      const localCodeFwd = new RegExp(`\\b(${PROVIDER_NAME_PATTERN})(?:\\s+(?:or|\\/)\\s*(${PROVIDER_NAME_PATTERN}))?${nonProv}\\b(?:code|coding|build|implement|write|develop|program|html|css|js|frontend|backend)\\b`, 'gi');
+      const localCodeRev = new RegExp(`\\b(?:coding|code|implement|build|write)${nonProv}\\b(?:with|using|by|in)\\s+(${PROVIDER_NAME_PATTERN})(?:\\s+(?:or|\\/)\\s*(${PROVIDER_NAME_PATTERN}))?`, 'gi');
 
       let m;
       while ((m = localImgFwd.exec(clause)) !== null) {
@@ -150,18 +157,20 @@ function selectReadyProvider(roster = {}, preferredOrder = PROVIDER_ORDER_CODING
   return {
     providerId: null,
     fellBackFrom: firstChoice || null,
-    reason: 'No signed-in ready AI accounts are available across Claude, ChatGPT, or Gemini.'
+    reason: 'No signed-in ready AI accounts are available in AI Account Hub.'
   };
 }
 
 function formatRosterForPrompt(roster = {}) {
   const lines = ['Available teammate AIs in AI Account Hub right now:'];
-  for (const pid of ['claude', 'gpt', 'gemini']) {
+  for (const pid of ALL_PROVIDER_IDS) {
     const r = roster[pid];
     if (!r) continue;
     const caps = pid === 'claude'
       ? 'coding, refactoring, architecture'
-      : 'coding, writing, image generation';
+      : PROVIDER_ORDER_CODING.includes(pid)
+        ? 'coding, writing, image generation'
+        : 'coding, writing (beta: replies may not be read reliably)';
     if (r.readyCount > 0) {
       lines.push(`- ${pid} (${r.name}): READY (${r.readyCount} account${r.readyCount === 1 ? '' : 's'} — ${caps})`);
     } else if (r.restingCount > 0) {

@@ -167,7 +167,7 @@ const TOOL_DEFINITIONS = [
     {
       type: 'object',
       properties: {
-        provider: { type: 'string', enum: ['claude', 'gpt', 'gemini'], description: 'Target AI provider in the hub.' },
+        provider: { type: 'string', enum: ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'grok'], description: 'Target AI provider in the hub. deepseek, qwen and grok are beta: prefer the others unless the user asked for them.' },
         prompt: { type: 'string', description: 'Self-contained sub-task prompt for that AI.' },
         new_chat: { type: 'boolean', description: 'Start a fresh chat on that provider (default true).' }
       },

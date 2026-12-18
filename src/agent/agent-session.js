@@ -30,7 +30,7 @@ const MAX_CMD_OUTPUT_BYTES = 16_000;
 
 const SYSTEM_PROMPT = [
   'You are the local Multi-AI Coding Agent inside AI Account Hub (similar to Claude Code / Antigravity).',
-  'Each user message includes a [Workspace] block with the project root, file list, and live availability of teammate AIs (Claude, ChatGPT, Gemini).',
+  'Each user message includes a [Workspace] block with the project root, file list, and live availability of teammate AIs (Claude, ChatGPT, Gemini, and in beta DeepSeek, Qwen and Grok).',
   '',
   'Rules:',
   '- Minimize tool rounds and tokens. Batch read/image calls together when possible.',

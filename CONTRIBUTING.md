@@ -117,13 +117,14 @@ ai-account-hub/
 │   ├── chromium-cookies.js   # Chromium cookie decryption and sync
 │   ├── firefox-importer.js   # Firefox profiles.ini parser and WAL SQLite cookie sync
 │   ├── preload-shell.js      # Context-isolated IPC bridge for the shell UI
-│   ├── preload-ai.js         # Preload observer inside Claude, ChatGPT, and Gemini views (bundled, sandboxed)
+│   ├── preload-ai.js         # Preload observer inside every AI's view (bundled, sandboxed)
 │   ├── stream-parsing.js     # Pure parsing helpers shared by the main process and preload-ai.js
 │   ├── ipc-guard.js          # Sender checks for every IPC channel (shell-only vs AI-view channels)
 │   ├── web-security.js       # Preload resolution, site permissions, navigation rules for AI views
 │   ├── generated/            # Build output of scripts/build-preload.js (git-ignored)
 │   ├── providers/
-│   │   └── selectors.js      # Every CSS selector used on the Claude, ChatGPT and Gemini pages
+│   │   ├── selectors.js      # Every CSS selector, sign-in rule and "out of messages" wording, per AI
+│   │   └── requests.js       # Which network request means "a message was sent", per AI
 │   ├── agent/                # Local Project Agent (Beta)
 │   │   ├── agent-controller.js  # Config, Direct-Chat & Split-Panel orchestration, image/command hooks
 │   │   ├── agent-session.js     # Tool-call loop, refusal retry, history compaction, shell execution
@@ -180,7 +181,7 @@ Tests use `node:test` and `node:assert/strict`. CI runs on Ubuntu and Windows.
 
 ### When an AI site changes its page
 
-Claude, ChatGPT and Gemini redesign their pages from time to time. When that breaks something, the app shows a "Claude changed its page" banner, and the weekly `selector-canary` workflow opens an issue.
+The AI sites redesign their pages from time to time. When that breaks something, the app shows a "Claude changed its page" banner, and the weekly `selector-canary` workflow opens an issue.
 
 1. Open `src/providers/selectors.js` and find the feature that broke (`composer`, `userMessage`, `sendButton`, ...).
 2. Add the new selector at the **front** of its list. Keep the old ones until the old layout is gone everywhere.

@@ -63,6 +63,8 @@ const {
   sanitizeLayoutMetrics
 } = require('./ipc-guard');
 const { isSameOrInside } = require('./agent/workspace-tools');
+const { matchProviderMessageRequest } = require('./providers/requests');
+const { usesPageAuth } = require('./providers/selectors');
 const {
   resolvePreloadPath,
   applyProviderPermissionPolicy,
@@ -404,7 +406,14 @@ function isOAuthOrAppPopupUrl(rawUrl) {
       'login.microsoftonline.com',
       'login.live.com',
       'appleid.apple.com',
-      'github.com'
+      'github.com',
+      // DeepSeek, Qwen and Grok sign-in, including Grok's X / xAI accounts
+      'deepseek.com',
+      'qwen.ai',
+      'grok.com',
+      'x.ai',
+      'x.com',
+      'twitter.com'
     ];
     return allowedDomains.some((d) => h === d || h.endsWith(`.${d}`));
   } catch (_) {
@@ -413,18 +422,8 @@ function isOAuthOrAppPopupUrl(rawUrl) {
 }
 
 function detectMessageOrRateLimitFromRequest(details) {
-  if (details.method !== 'POST') return null;
-  const url = details.url || '';
-
-  let providerId = null;
-  if (/^https:\/\/claude\.ai\/api\/organizations\/[^/]+\/chat_conversations\/[^/]+\/(?:completion|retry_completion)/i.test(url)) {
-    providerId = 'claude';
-  } else if (/^https:\/\/chatgpt\.com\/backend-(?:api|anon)\/(?:f\/)?conversation(?:\?|$)/i.test(url)) {
-    providerId = 'gpt';
-  } else if (/^https:\/\/gemini\.google\.com\/_\/BardChatUi\/data\/assistant\.lamda\.BardFrontendService\/StreamGenerate/i.test(url)) {
-    providerId = 'gemini';
-  }
-
+  // Patterns per AI live in src/providers/requests.js
+  const providerId = matchProviderMessageRequest(details.method, details.url);
   if (!providerId) return null;
   return {
     providerId,
@@ -697,12 +696,8 @@ function attachShortcutHandler(webContents) {
       performSmartSwitch({ markCurrentLimitHit: false });
     } else if (action === 'limit-switch') {
       performSmartSwitch({ markCurrentLimitHit: true, reason: 'Marked via Alt+L shortcut' });
-    } else if (action === 'provider-claude') {
-      switchProviderAndShow('claude');
-    } else if (action === 'provider-gpt') {
-      switchProviderAndShow('gpt');
-    } else if (action === 'provider-gemini') {
-      switchProviderAndShow('gemini');
+    } else if (action.startsWith('provider-') && PROVIDER_IDS.includes(action.slice('provider-'.length))) {
+      switchProviderAndShow(action.slice('provider-'.length));
     } else if (action === 'toggle-sidebar') {
       const nextCollapsed = !store.state.preferences.sidebarCollapsed;
       store.updatePreferences({ sidebarCollapsed: nextCollapsed });
@@ -2285,6 +2280,25 @@ function registerIpcHandlers() {
     resolve(payload);
   });
 
+  // DeepSeek, Qwen and Grok: the page itself tells us whether the account is signed in
+  ipc.on('ai-view:provider-auth-state', (_e, { accountId, providerId, signedIn } = {}) => {
+    if (!accountId || !usesPageAuth(providerId) || typeof signedIn !== 'boolean') return;
+    const acct = store.getAccountById(accountId);
+    if (!acct) return;
+    const prev = acct.authStatus || {};
+    if (Boolean(prev[providerId]) === signedIn) return;
+    const current = { ...prev, [providerId]: signedIn };
+    store.updateAccount(accountId, { authStatus: { [providerId]: signedIn } });
+    if (!signedIn) store.clearCooldownsForSignedOutAccounts();
+    for (const entry of viewPool.values()) {
+      if (entry.accountId === accountId) {
+        sendAccountConfigToView(entry.view.webContents, store.getAccountById(accountId), entry.providerId);
+      }
+    }
+    broadcast('hub:auth-changed', { accountId, previous: prev, current });
+    broadcastSnapshot();
+  });
+
   ipc.on('ai-view:provider-authenticated', async (_e, { accountId, providerId, email: rawEmail } = {}) => {
     const email = sanitizeEmail(rawEmail);
     if (!accountId || !PROVIDER_IDS.includes(providerId)) return;
@@ -3299,7 +3313,7 @@ function initAgentController() {
         return { switched: true, providerId: switchedPid, accountId: res.account.id };
       }
       // All accounts on this provider are resting: try failing over to another ready provider!
-      for (const fallbackPid of ['claude', 'gpt', 'gemini']) {
+      for (const fallbackPid of PROVIDER_IDS) {
         if (fallbackPid === switchedPid) continue;
         const readyAcct = pickReadyAccountForProvider(fallbackPid);
         if (readyAcct) {

@@ -17,7 +17,12 @@ const {
   providerForHostname,
   isChatPagePath,
   isConversationPath,
-  createSelectorHealthTracker
+  createSelectorHealthTracker,
+  isFeatureVerified,
+  getLimitTextPattern,
+  usesPageAuth,
+  decidePageAuthState,
+  SIGN_IN_BUTTON_TEXT
 } = require('./providers/selectors');
 
 function parseArg(prefix) {
@@ -572,6 +577,9 @@ function isLoginHost(hostname, pathname) {
   if (hostname === 'auth.openai.com' || hostname === 'auth0.openai.com') return true;
   if (hostname.endsWith('claude.ai') && pathname.startsWith('/login')) return true;
   if (hostname.endsWith('chatgpt.com') && pathname.includes('/auth')) return true;
+  if (hostname === 'chat.deepseek.com' && /^\/(sign_in|sign_up)/.test(pathname)) return true;
+  if (hostname === 'chat.qwen.ai' && pathname.startsWith('/auth')) return true;
+  if (hostname === 'accounts.x.ai') return true;
   return false;
 }
 
@@ -710,20 +718,9 @@ function scanForUsageAndRateLimits() {
     }
   }
 
-  let limitMatches = null;
-  if (hostname.endsWith('claude.ai')) {
-    limitMatches = textSample.match(
-      /(?:you['’]ve\s+reached\s+(?:the|your)\s+(?:message|usage|session|5-hour|weekly)?\s*limit|reached\s+your\s+(?:message|usage|session|5-hour|weekly)\s+limit|out\s+of\s+free\s+messages|(?:message|usage)\s+limit\s+reached)[^\n.]{0,140}/i
-    );
-  } else if (hostname.endsWith('chatgpt.com')) {
-    limitMatches = textSample.match(
-      /(?:you['’]ve\s+hit\s+the\s+free\s+plan\s+limit|you['’]ve\s+reached\s+(?:our|your)\s+limit\s+of\s+messages|you['’]ve\s+reached\s+the\s+current\s+usage\s+cap|responses\s+will\s+use\s+another\s+model\s+until)[^\n.]{0,140}/i
-    );
-  } else if (hostname.endsWith('gemini.google.com')) {
-    limitMatches = textSample.match(
-      /(?:you['’]ve\s+reached\s+your\s+(?:usage\s+)?limit|reached\s+your\s+gemini\s+limit|try\s+again\s+later[^\n.]{0,80}limit)[^\n.]{0,140}/i
-    );
-  }
+  // Each site's "out of messages" wording lives in src/providers/selectors.js
+  const limitPattern = getLimitTextPattern(hostname);
+  const limitMatches = limitPattern ? textSample.match(limitPattern) : null;
 
   if (limitMatches) {
     reportDetectedRateLimit(limitMatches[0].trim());
@@ -2757,7 +2754,9 @@ function checkPageSelectorHealth() {
 
   const verdict = selectorHealth.update({
     composer: Boolean(findComposerElement()),
-    userMessage: isConversationPath(provider, pathname) ? hasAnySelectorMatch('userMessage') : null
+    userMessage: isConversationPath(provider, pathname) && isFeatureVerified(provider, 'userMessage')
+      ? hasAnySelectorMatch('userMessage')
+      : null
   });
   if (verdict.changed) {
     ipcRenderer.send('ai-view:selector-health', {
@@ -2767,6 +2766,45 @@ function checkPageSelectorHealth() {
       missing: verdict.missing
     });
   }
+}
+
+/* Sign-in state for AIs whose session cookie we don't know yet (DeepSeek, Qwen, Grok): read it
+   from the page. Two matching checks in a row are needed before reporting a change. */
+let pageAuthCandidate = null;
+let pageAuthCandidateCount = 0;
+let pageAuthReported = null;
+
+function checkPageAuthState() {
+  if (!usesPageAuth(PROVIDER_ID) || !document || !document.body) return;
+  const { hostname, pathname } = window.location;
+  if (providerForHostname(hostname) !== PROVIDER_ID || document.readyState !== 'complete') return;
+  if (hasHumanVerificationGate()) return;
+
+  const state = decidePageAuthState({
+    providerId: PROVIDER_ID,
+    pathname,
+    hasComposer: Boolean(findComposerElement()),
+    hasSignInButton: Boolean(findClickableByText('button, a, [role="button"]', SIGN_IN_BUTTON_TEXT))
+  });
+  if (state === 'unknown') return;
+
+  if (state === pageAuthCandidate) {
+    pageAuthCandidateCount += 1;
+  } else {
+    pageAuthCandidate = state;
+    pageAuthCandidateCount = 1;
+  }
+  if (pageAuthCandidateCount < 2 || state === pageAuthReported) return;
+
+  pageAuthReported = state;
+  const signedIn = state === 'signed-in';
+  liveAuthConfirmed = signedIn;
+  accountConfig.isProviderAuthed = signedIn;
+  ipcRenderer.send('ai-view:provider-auth-state', {
+    accountId: ACCOUNT_ID,
+    providerId: PROVIDER_ID,
+    signedIn
+  });
 }
 
 function runPeriodicChecks() {
@@ -2796,6 +2834,9 @@ function runPeriodicChecks() {
   tryDetectSignedInEmail();
   scanForUsageAndRateLimits();
   captureDomConversationProgress({ forceFlushPartial: false });
+  try {
+    checkPageAuthState();
+  } catch (_) {}
   try {
     checkPageSelectorHealth();
   } catch (_) {}

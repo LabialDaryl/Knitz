@@ -74,6 +74,9 @@ You don't need these. They are just faster.
 | `Alt` + `1` | Open Claude |
 | `Alt` + `2` | Open ChatGPT |
 | `Alt` + `3` | Open Gemini |
+| `Alt` + `4` | Open DeepSeek |
+| `Alt` + `5` | Open Qwen |
+| `Alt` + `6` | Open Grok |
 | `Alt` + `B` | Hide or show the list on the left |
 | `F11` | Full screen on or off |
 

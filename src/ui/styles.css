@@ -322,6 +322,20 @@ body.is-resizing * {
   color: inherit;
 }
 
+.provider-beta {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  font-size: 9.5px;
+  font-weight: 500;
+  line-height: 14px;
+  letter-spacing: 0.02em;
+  color: var(--text-secondary);
+  vertical-align: 1px;
+}
+
 .provider-card.active .provider-name {
   font-weight: 600;
 }

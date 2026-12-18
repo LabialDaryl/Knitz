@@ -19,21 +19,30 @@
 const PROVIDER_HOSTS = {
   claude: ['claude.ai'],
   gpt: ['chatgpt.com'],
-  gemini: ['gemini.google.com']
+  gemini: ['gemini.google.com'],
+  deepseek: ['chat.deepseek.com'],
+  qwen: ['chat.qwen.ai'],
+  grok: ['grok.com']
 };
 
 // URL paths of chat screens, where the prompt box must be on the page (not settings, etc.)
 const CHAT_PAGE_PATHS = {
   claude: /^\/(new|chat\/|project\/)/,
   gpt: /^\/($|c\/|g\/)/,
-  gemini: /^(\/u\/\d+)?\/(app|gem)(\/|$)/
+  gemini: /^(\/u\/\d+)?\/(app|gem)(\/|$)/,
+  deepseek: /^\/($|a\/chat\/)/,
+  qwen: /^\/($|c\/)/,
+  grok: /^\/($|c\/|chat\/)/
 };
 
 // URL paths that show an existing conversation, where user messages must be on the page
 const CONVERSATION_PATHS = {
   claude: /\/chat\/[\w-]{8,}/,
   gpt: /\/c\/[\w-]{8,}/,
-  gemini: /\/app\/[\w-]{8,}/
+  gemini: /\/app\/[\w-]{8,}/,
+  deepseek: /\/a\/chat\/s\/[\w-]{8,}/,
+  qwen: /\/c\/[\w-]{8,}/,
+  grok: /\/(c|chat)\/[\w-]{8,}/
 };
 
 const SELECTORS = {
@@ -41,21 +50,30 @@ const SELECTORS = {
   assistantContainer: {
     claude: ['.font-claude-message', '[data-testid*="assistant-message"]', '[data-is-streaming]'],
     gpt: ['[data-message-author-role="assistant"]', 'article[data-testid*="conversation-turn"]'],
-    gemini: ['model-response', 'response-container', 'message-content']
+    gemini: ['model-response', 'response-container', 'message-content'],
+    deepseek: ['.ds-markdown', '[class*="assistant" i] [class*="markdown" i]'],
+    qwen: ['.chat-assistant', '#response-content-container', '[class*="response-message" i]'],
+    grok: ['.items-start .message-bubble', '[data-testid="assistant-message"]']
   },
 
   // Assistant message text, used to record the conversation for handoffs
   assistantMessage: {
     claude: ['.font-claude-message', '[data-testid*="assistant-message"]', '[data-is-streaming]'],
     gpt: ['[data-message-author-role="assistant"]'],
-    gemini: ['model-response', 'message-content', '.model-response-text']
+    gemini: ['model-response', 'message-content', '.model-response-text'],
+    deepseek: ['.ds-markdown', '[class*="assistant" i] [class*="markdown" i]'],
+    qwen: ['.chat-assistant', '#response-content-container', '[class*="response-message" i]'],
+    grok: ['.items-start .message-bubble', '[data-testid="assistant-message"]']
   },
 
   // User message text, used to record the conversation for handoffs
   userMessage: {
     claude: ['[data-testid="user-message"]', '.font-user-message'],
     gpt: ['[data-message-author-role="user"]'],
-    gemini: ['user-query', '.user-query-bubble-with-background', '[data-test-id*="user-query"]']
+    gemini: ['user-query', '.user-query-bubble-with-background', '[data-test-id*="user-query"]'],
+    deepseek: ['[class*="user-message" i]', '[data-role="user"]'],
+    qwen: ['.chat-user', '[class*="user-message" i]'],
+    grok: ['.items-end .message-bubble', '[data-testid="user-message"]']
   },
 
   // The prompt box the app types handoffs and agent prompts into
@@ -128,7 +146,44 @@ const SELECTORS = {
   }
 };
 
-/** Provider id ('claude' | 'gpt' | 'gemini') for a hostname, or null for other sites. */
+/*
+ * Selectors not yet checked against a signed-in page. The page health check skips these so a
+ * guess does not raise a false "changed its page" alarm; confirm them with a real account, then
+ * remove the provider from this list.
+ */
+const UNVERIFIED_FEATURES = {
+  deepseek: ['assistantContainer', 'assistantMessage', 'userMessage'],
+  qwen: ['assistantContainer', 'assistantMessage', 'userMessage'],
+  grok: ['assistantContainer', 'assistantMessage', 'userMessage']
+};
+
+/*
+ * Providers whose sign-in is read from the page (no known session cookie or API yet). The
+ * preload reports signed-in when a chat page shows the prompt box and no sign-in button, and
+ * signed-out on a sign-in page or when a "Log in" / "Sign in" button is visible.
+ */
+const PAGE_AUTH = {
+  deepseek: { signedOutPaths: /^\/(sign_in|sign_up)/ },
+  qwen: { signedOutPaths: /^\/auth/ },
+  grok: { signedOutPaths: /^\/(sign-in|sign-up|login)/ }
+};
+const SIGN_IN_BUTTON_TEXT = /^(log\s?in|sign\s?in|sign\s?up|create\s+account|get\s+started)$/i;
+
+/*
+ * On-page text that means "this account is out of messages". Matched against the page text, so
+ * keep them specific to the provider's wording.
+ */
+const LIMIT_TEXT = {
+  claude: /(?:you['’]ve\s+reached\s+(?:the|your)\s+(?:message|usage|session|5-hour|weekly)?\s*limit|reached\s+your\s+(?:message|usage|session|5-hour|weekly)\s+limit|out\s+of\s+free\s+messages|(?:message|usage)\s+limit\s+reached)[^\n.]{0,140}/i,
+  gpt: /(?:you['’]ve\s+hit\s+the\s+free\s+plan\s+limit|you['’]ve\s+reached\s+(?:our|your)\s+limit\s+of\s+messages|you['’]ve\s+reached\s+the\s+current\s+usage\s+cap|responses\s+will\s+use\s+another\s+model\s+until)[^\n.]{0,140}/i,
+  gemini: /(?:you['’]ve\s+reached\s+your\s+(?:usage\s+)?limit|reached\s+your\s+gemini\s+limit|try\s+again\s+later[^\n.]{0,80}limit)[^\n.]{0,140}/i,
+  // Beta guesses from public reports of each site's wording
+  deepseek: /(?:you['’]ve\s+reached\s+(?:the|your)\s+(?:daily\s+|usage\s+|message\s+)?limit|(?:message|usage|chat)\s+limit\s+(?:reached|exceeded))[^\n.]{0,140}/i,
+  qwen: /(?:you['’]ve\s+reached\s+(?:the|your)\s+(?:daily\s+|usage\s+)?limit|(?:daily|usage)\s+limit\s+(?:reached|exceeded))[^\n.]{0,140}/i,
+  grok: /(?:you['’]ve\s+reached\s+your\s+limit\s+of[^\n.]{0,80}|(?:message|query|rate)\s+limit\s+reached)[^\n.]{0,140}/i
+};
+
+/** Provider id (e.g. 'claude', 'grok') for a hostname, or null for other sites. */
 function providerForHostname(hostname) {
   const host = String(hostname || '').toLowerCase();
   for (const [id, hosts] of Object.entries(PROVIDER_HOSTS)) {
@@ -152,6 +207,33 @@ function getSelectors(feature, hostname) {
 function isChatPagePath(providerId, pathname) {
   const re = CHAT_PAGE_PATHS[providerId];
   return Boolean(re && re.test(String(pathname || '')));
+}
+
+function isFeatureVerified(providerId, feature) {
+  return !(UNVERIFIED_FEATURES[providerId] || []).includes(feature);
+}
+
+/** The "out of messages" text pattern for the site at `hostname`, or null. */
+function getLimitTextPattern(hostname) {
+  const provider = providerForHostname(hostname);
+  return provider ? LIMIT_TEXT[provider] || null : null;
+}
+
+function usesPageAuth(providerId) {
+  return Boolean(PAGE_AUTH[providerId]);
+}
+
+/**
+ * Signed-in state of a page-auth provider from what is on screen.
+ * @returns {'signed-in' | 'signed-out' | 'unknown'}
+ */
+function decidePageAuthState({ providerId, pathname = '', hasComposer = false, hasSignInButton = false }) {
+  const rules = PAGE_AUTH[providerId];
+  if (!rules) return 'unknown';
+  if (rules.signedOutPaths.test(String(pathname))) return 'signed-out';
+  if (hasSignInButton) return 'signed-out';
+  if (hasComposer && isChatPagePath(providerId, pathname)) return 'signed-in';
+  return 'unknown';
 }
 
 function isConversationPath(providerId, pathname) {
@@ -202,6 +284,11 @@ function createSelectorHealthTracker({ failAfter = 3 } = {}) {
 module.exports = {
   PROVIDER_HOSTS,
   SELECTORS,
+  SIGN_IN_BUTTON_TEXT,
+  isFeatureVerified,
+  getLimitTextPattern,
+  usesPageAuth,
+  decidePageAuthState,
   providerForHostname,
   getSelectors,
   isChatPagePath,

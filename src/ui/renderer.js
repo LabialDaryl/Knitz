@@ -4,11 +4,14 @@
   const PROVIDER_SVGS = {
     claude: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M3 12h18"/><path d="m5.6 5.6 12.8 12.8"/><path d="m18.4 5.6-12.8 12.8"/></svg>`,
     gpt: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a4.5 4.5 0 0 0-3.89 6.75L12 15l3.89-6.25A4.5 4.5 0 0 0 12 2Z"/><path d="M4.21 9.5a4.5 4.5 0 0 0 1.9 6.08L13.3 12 7.5 8.21a4.5 4.5 0 0 0-3.29 1.29Z"/><path d="M19.79 9.5a4.5 4.5 0 0 1-1.9 6.08L10.7 12l5.8-3.79a4.5 4.5 0 0 1 3.29 1.29Z"/><circle cx="12" cy="12" r="9"/></svg>`,
-    gemini: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.5 4.5 4.5 8.5 9 9-4.5.5-8.5 4.5-9 9-.5-4.5-4.5-8.5-9-9 4.5-.5 8.5-4.5 9-9Z"/></svg>`
+    gemini: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c.5 4.5 4.5 8.5 9 9-4.5.5-8.5 4.5-9 9-.5-4.5-4.5-8.5-9-9 4.5-.5 8.5-4.5 9-9Z"/></svg>`,
+    deepseek: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 13c2.5-4.5 7-6 11-5 3 .8 5 3 7 2-1 3.5-4 6-8 6-3 0-5-1.2-6.5-2.8"/><path d="M6.5 13.2 4 17"/><circle cx="15.5" cy="11" r=".6" fill="currentColor"/></svg>`,
+    qwen: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11.5" cy="11.5" r="7.5"/><path d="m15.5 15.5 5 5"/></svg>`,
+    grok: `<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"/><path d="m6 18 12-12"/></svg>`
   };
 
-  const PROVIDER_MAKERS = { claude: 'by Anthropic', gpt: 'by OpenAI', gemini: 'by Google' };
-  const PROVIDER_IDS = ['claude', 'gpt', 'gemini'];
+  // Same order as PROVIDERS in src/store.js (and Alt+1..6)
+  const PROVIDER_IDS = ['claude', 'gpt', 'gemini', 'deepseek', 'qwen', 'grok'];
 
   const ICONS = {
     key: `<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></svg>`,
@@ -378,8 +381,8 @@
           <div class="provider-left">
             <div class="provider-icon">${PROVIDER_SVGS[pid]}</div>
             <div class="provider-meta">
-              <span class="provider-name">${escapeHtml(p.name)}</span>
-              <span class="provider-window">${PROVIDER_MAKERS[pid]}</span>
+              <span class="provider-name">${escapeHtml(p.name)}${p.beta ? ' <span class="provider-beta" title="New in AI Account Hub: some automatic features may not work yet">Beta</span>' : ''}</span>
+              <span class="provider-window">${escapeHtml(p.maker || '')}</span>
             </div>
           </div>
           <span class="provider-badge ${badgeClass}">${badgeText}</span>
@@ -933,9 +936,13 @@
     const isGemini = snapshot && snapshot.activeProvider === 'gemini';
     const emailBtn = document.querySelector('.method-choice[data-method="email"]');
     emailBtn.disabled = isGemini;
+    const activeMeta = (snapshot && snapshot.providers[snapshot.activeProvider]) || {};
+    const notice = activeMeta.notice ? ` ${activeMeta.notice}` : '';
     $('method-email-desc').textContent = isGemini
       ? 'Not available for Gemini. Gemini only works with a Google account.'
-      : `Sign in right here. Type your email on the ${providerName(snapshot.activeProvider)} page, and it sends you a code to type in.`;
+      : activeMeta.beta
+        ? `Sign in right here on the ${providerName(snapshot.activeProvider)} page, the same way you do in your browser.${notice}`
+        : `Sign in right here. Type your email on the ${providerName(snapshot.activeProvider)} page, and it sends you a code to type in.`;
     if (isGemini) signInMethod = 'google';
 
     document.querySelectorAll('.method-choice').forEach((btn) => {
@@ -2376,9 +2383,11 @@
 
   window.aiHub.onAuthChanged(({ accountId, previous, current }) => {
     const acct = snapshot && snapshot.accounts.find((a) => a.id === accountId);
-    const newlySignedIn = ['google', 'claude', 'gpt'].filter((k) => !previous[k] && current[k]);
+    // Gemini rides on the Google sign-in, so it is announced as "Google"
+    const announced = ['google', ...PROVIDER_IDS.filter((pid) => pid !== 'gemini')];
+    const newlySignedIn = announced.filter((k) => !(previous || {})[k] && (current || {})[k]);
     if (acct && newlySignedIn.length > 0) {
-      const names = newlySignedIn.map((k) => ({ google: 'Google', claude: 'Claude', gpt: 'ChatGPT' }[k])).join(', ');
+      const names = newlySignedIn.map((k) => (k === 'google' ? 'Google' : providerName(k))).join(', ');
       showToast(`${acct.label}: signed in to ${names}`, 'success');
     }
   });
