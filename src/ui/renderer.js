@@ -389,6 +389,63 @@
         </button>`;
     }).join('');
     setHtml(providerListEl, html);
+    fitProviderListToThree();
+    // Only scroll when the selected AI changes, so routine refreshes don't undo the user's scrolling
+    if (activePid !== lastRevealedProviderId) {
+      lastRevealedProviderId = activePid;
+      revealActiveProviderCard();
+    }
+  }
+
+  // The sidebar shows three AIs at a time; the others scroll, so the switch box and the
+  // account list below stay in view. Heights are measured because collapsed cards are shorter.
+  const VISIBLE_PROVIDER_CARDS = 3;
+  let lastRevealedProviderId = null;
+
+  function fitProviderListToThree() {
+    const cards = providerListEl.querySelectorAll('.provider-card');
+    if (cards.length <= VISIBLE_PROVIDER_CARDS) {
+      providerListEl.style.maxHeight = '';
+      updateProviderListFade();
+      return;
+    }
+    const first = cards[0];
+    const last = cards[VISIBLE_PROVIDER_CARDS - 1];
+    if (!first.offsetHeight) return; // not laid out yet (hidden); the resize observer retries
+    const height = last.offsetTop + last.offsetHeight - first.offsetTop;
+    const next = `${Math.ceil(height)}px`;
+    if (providerListEl.style.maxHeight !== next) providerListEl.style.maxHeight = next;
+    updateProviderListFade();
+  }
+
+  function revealActiveProviderCard() {
+    const active = providerListEl.querySelector('.provider-card.active');
+    if (!active) return;
+    // Scroll only the list (not the whole sidebar) so the selected AI is visible, e.g. after Alt+6
+    const listTop = providerListEl.scrollTop;
+    const listBottom = listTop + providerListEl.clientHeight;
+    const cardTop = active.offsetTop - providerListEl.firstElementChild.offsetTop;
+    const cardBottom = cardTop + active.offsetHeight;
+    if (cardTop < listTop) providerListEl.scrollTop = cardTop;
+    else if (cardBottom > listBottom) providerListEl.scrollTop = cardBottom - providerListEl.clientHeight;
+    updateProviderListFade();
+  }
+
+  function updateProviderListFade() {
+    const { scrollTop, scrollHeight, clientHeight } = providerListEl;
+    providerListEl.classList.toggle('more-above', scrollTop > 1);
+    providerListEl.classList.toggle('more-below', scrollTop + clientHeight < scrollHeight - 1);
+  }
+
+  providerListEl.addEventListener('scroll', updateProviderListFade, { passive: true });
+  if (typeof ResizeObserver === 'function') {
+    // Card sizes change when the sidebar is collapsed, resized or the window zooms
+    // Resize on the next frame, not inside the observer callback (avoids a "ResizeObserver loop" warning)
+    let fitFrame = 0;
+    new ResizeObserver(() => {
+      cancelAnimationFrame(fitFrame);
+      fitFrame = requestAnimationFrame(fitProviderListToThree);
+    }).observe(providerListEl.parentElement);
   }
 
   function renderSwitchBox() {

@@ -211,3 +211,15 @@ test('the agent uses DeepSeek, Qwen or Grok when named, and never picks them on 
   assert.equal(selectReadyProvider(roster, ['claude']).providerId, null);
   assert.equal(selectReadyProvider(roster, ['grok']).providerId, 'grok');
 });
+
+test('the sidebar shows three AIs and scrolls to the rest', () => {
+  const renderer = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'renderer.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'src', 'ui', 'styles.css'), 'utf8');
+  assert.match(renderer, /const VISIBLE_PROVIDER_CARDS = 3;/);
+  assert.match(renderer, /fitProviderListToThree\(\);/, 'renderProviders fits the list after each render');
+  assert.match(renderer, /activePid !== lastRevealedProviderId/, 'only scrolls when the selected AI changes');
+  const listRule = css.match(/\.provider-list \{[^}]*\}/);
+  assert.ok(listRule, '.provider-list rule exists');
+  assert.match(listRule[0], /overflow-y: auto;/);
+  assert.ok(PROVIDER_IDS.length > 3, 'more AIs than fit, so the list scrolls');
+});

@@ -260,6 +260,36 @@ body.is-resizing * {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  /* Shows three AIs; the rest scroll. max-height is set by fitProviderListToThree() in renderer.js */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+}
+
+.provider-list::-webkit-scrollbar {
+  width: 4px;
+}
+
+.provider-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.12);
+  border-radius: 4px;
+}
+
+/* Fade the edge that has more AIs behind it */
+.provider-list.more-below {
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent);
+}
+
+.provider-list.more-above {
+  -webkit-mask-image: linear-gradient(to top, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to top, #000 calc(100% - 18px), transparent);
+}
+
+.provider-list.more-above.more-below {
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
+  mask-image: linear-gradient(to bottom, transparent, #000 18px, #000 calc(100% - 18px), transparent);
 }
 
 .provider-card {
