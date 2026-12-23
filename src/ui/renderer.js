@@ -762,6 +762,10 @@ function escapeHtml(str) {
 
   let unifiedState = null;
   let unifiedStreamingDelta = null;
+  // The user's own Knitz Chat messages: inline edit draft, and a delete that asks once more first.
+  let unifiedEditingMsg = null; // { messageId, draft, saving }
+  let unifiedDeleteArmedId = null;
+  let unifiedDeleteArmTimer = null;
   let unifiedAttachments = [];
   let unifiedInterruptionState = { active: false };
   let activeDomIssueReport = null;
@@ -8186,13 +8190,51 @@ $('btn-settings-check-updates').addEventListener('click', async () => {
                 </button>`;
             }).join('')}</div>`
             : '';
-          const bubbleHtml = (m.text || '').trim()
+          const userMsgId = escapeHtml(m.id || '');
+          const hasText = Boolean((m.text || '').trim());
+          if (unifiedEditingMsg && m.id && unifiedEditingMsg.messageId === m.id) {
+            return `
+              <div class="unified-msg-card unified-msg-user is-editing">
+                <div class="agent-user-edit-box">
+                  <textarea class="agent-user-edit-input" data-unified-edit-input rows="1" aria-label="Edit message">${escapeHtml(unifiedEditingMsg.draft)}</textarea>
+                  <div class="agent-user-edit-foot">
+                    <span class="agent-user-edit-hint">Ctrl+Enter to send · Esc to cancel · later replies are replaced</span>
+                    <span class="agent-user-edit-btns">
+                      <button class="agent-user-edit-cancel" type="button" data-unified-edit-cancel>Cancel</button>
+                      <button class="agent-user-edit-save" type="button" data-unified-edit-save ${unifiedEditingMsg.saving || busy ? 'disabled' : ''}>Save &amp; Send</button>
+                    </span>
+                  </div>
+                </div>
+                ${attItems}
+              </div>`;
+          }
+          const bubbleHtml = hasText
             ? `<div class="unified-msg-user-bubble">${escapeHtml(m.text || '')}</div>`
             : '';
+          const busyNote = busy ? 'Wait for the current reply to finish' : '';
+          const deleteArmed = Boolean(m.id && unifiedDeleteArmedId === m.id);
+          const userActions = m.id ? `
+              <div class="unified-msg-actions unified-user-actions">
+                ${hasText ? `<button type="button" class="unified-msg-action-btn" data-copy-unified-msg="${userMsgId}" title="Copy message" aria-label="Copy message">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+                </button>` : ''}
+                ${hasText ? `<button type="button" class="unified-msg-action-btn" data-edit-unified-user-msg="${userMsgId}" title="${busyNote || 'Edit message'}" aria-label="Edit message"${busy ? ' disabled' : ''}>
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                </button>` : ''}
+                <button type="button" class="unified-msg-action-btn" data-resend-unified-user-msg="${userMsgId}" title="${busyNote || 'Send again (replaces later replies)'}" aria-label="Send message again"${busy ? ' disabled' : ''}>
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+                </button>
+                <button type="button" class="unified-msg-action-btn unified-msg-delete-btn${deleteArmed ? ' is-armed' : ''}" data-delete-unified-user-msg="${userMsgId}" title="${busyNote || (deleteArmed ? 'Click again to delete this message and its reply' : 'Delete message and its reply')}" aria-label="${deleteArmed ? 'Confirm delete' : 'Delete message'}"${busy ? ' disabled' : ''}>
+                  ${deleteArmed
+                    ? '<span class="unified-msg-delete-confirm">Delete?</span>'
+                    : '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg>'}
+                </button>
+              </div>` : '';
           return `
             <div class="unified-msg-card unified-msg-user">
               ${bubbleHtml}
               ${attItems}
+              ${userActions}
             </div>`;
         }
         const handoffBit = m.handedOffFrom
@@ -8257,7 +8299,18 @@ $('btn-settings-check-updates').addEventListener('click', async () => {
 
       const scrollEl = $('unified-feed-scroll');
       const nearBottom = !scrollEl || (scrollEl.scrollHeight - scrollEl.scrollTop - scrollEl.clientHeight < 120);
+      const prevEditEl = feedEl.querySelector('[data-unified-edit-input]');
+      const hadEditFocus = Boolean(prevEditEl && document.activeElement === prevEditEl);
+      const editSel = hadEditFocus ? [prevEditEl.selectionStart, prevEditEl.selectionEnd] : null;
       setHtml(feedEl, cardsHtml.join(''));
+      const nextEditEl = feedEl.querySelector('[data-unified-edit-input]');
+      if (nextEditEl) {
+        sizeUnifiedEditInput(nextEditEl);
+        if (hadEditFocus) {
+          nextEditEl.focus();
+          try { nextEditEl.setSelectionRange(editSel[0], editSel[1]); } catch (_) {}
+        }
+      }
       const liveDetails = feedEl.querySelector('[data-unified-live-activity]');
       if (liveDetails) {
         liveDetails.addEventListener('toggle', () => {
@@ -8830,7 +8883,126 @@ $('btn-settings-check-updates').addEventListener('click', async () => {
     }
     showToast('Notes written again from this chat', 'info');
   });
+  function sizeUnifiedEditInput(el) {
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(220, Math.max(44, el.scrollHeight))}px`;
+  }
+
+  function disarmUnifiedDelete() {
+    if (unifiedDeleteArmTimer) clearTimeout(unifiedDeleteArmTimer);
+    unifiedDeleteArmTimer = null;
+    unifiedDeleteArmedId = null;
+  }
+
+  function showUnifiedActionError(res) {
+    if (res && res.domIssue && res.report) {
+      openDomIssueReportModal(res.report);
+    } else if (res && res.error) {
+      showToast(res.error, 'warning');
+    }
+  }
+
+  async function submitUnifiedEdit() {
+    if (!unifiedEditingMsg || unifiedEditingMsg.saving || !window.knitz.unifiedEditUserMessage) return;
+    const text = String(unifiedEditingMsg.draft || '').trim();
+    if (!text) {
+      showToast('Type a message first.', 'warning');
+      return;
+    }
+    const messageId = unifiedEditingMsg.messageId;
+    unifiedEditingMsg.saving = true;
+    renderUnifiedChatUi();
+    unifiedStreamingDelta = null;
+    // Leave edit mode before the reply streams in; the edited text is now the message.
+    unifiedEditingMsg = null;
+    const res = await window.knitz.unifiedEditUserMessage({ messageId, text });
+    if (!res || !res.ok) showUnifiedActionError(res);
+    renderUnifiedChatUi();
+  }
+
+  $('unified-chat-feed').addEventListener('input', (e) => {
+    const input = e.target.closest('[data-unified-edit-input]');
+    if (!input || !unifiedEditingMsg) return;
+    unifiedEditingMsg.draft = input.value;
+    sizeUnifiedEditInput(input);
+  });
+
+  $('unified-chat-feed').addEventListener('keydown', (e) => {
+    const input = e.target.closest('[data-unified-edit-input]');
+    if (!input || !unifiedEditingMsg) return;
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      unifiedEditingMsg = null;
+      renderUnifiedChatUi();
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      submitUnifiedEdit();
+    }
+  });
+
   $('unified-chat-feed').addEventListener('click', async (e) => {
+    const editUserBtn = e.target.closest('[data-edit-unified-user-msg]');
+    if (editUserBtn) {
+      if (editUserBtn.disabled) return;
+      const msgId = editUserBtn.dataset.editUnifiedUserMsg;
+      const msgs = (unifiedState && unifiedState.activeChat && Array.isArray(unifiedState.activeChat.messages))
+        ? unifiedState.activeChat.messages
+        : [];
+      const target = msgs.find((m) => m && m.id === msgId && m.role === 'user');
+      if (!target) return;
+      disarmUnifiedDelete();
+      unifiedEditingMsg = { messageId: msgId, draft: String(target.text || ''), saving: false };
+      renderUnifiedChatUi();
+      const input = $('unified-chat-feed').querySelector('[data-unified-edit-input]');
+      if (input) {
+        sizeUnifiedEditInput(input);
+        input.focus();
+        try { input.setSelectionRange(input.value.length, input.value.length); } catch (_) {}
+      }
+      return;
+    }
+    if (e.target.closest('[data-unified-edit-cancel]')) {
+      unifiedEditingMsg = null;
+      renderUnifiedChatUi();
+      return;
+    }
+    if (e.target.closest('[data-unified-edit-save]')) {
+      submitUnifiedEdit();
+      return;
+    }
+    const resendUserBtn = e.target.closest('[data-resend-unified-user-msg]');
+    if (resendUserBtn && window.knitz.unifiedResendUserMessage) {
+      if (resendUserBtn.disabled) return;
+      disarmUnifiedDelete();
+      unifiedEditingMsg = null;
+      unifiedStreamingDelta = null;
+      const res = await window.knitz.unifiedResendUserMessage(resendUserBtn.dataset.resendUnifiedUserMsg);
+      if (!res || !res.ok) showUnifiedActionError(res);
+      return;
+    }
+    const deleteUserBtn = e.target.closest('[data-delete-unified-user-msg]');
+    if (deleteUserBtn && window.knitz.unifiedDeleteUserMessage) {
+      if (deleteUserBtn.disabled) return;
+      const msgId = deleteUserBtn.dataset.deleteUnifiedUserMsg;
+      if (unifiedDeleteArmedId !== msgId) {
+        // First click only asks; the button turns into "Delete?" for a few seconds.
+        disarmUnifiedDelete();
+        unifiedDeleteArmedId = msgId;
+        unifiedDeleteArmTimer = setTimeout(() => {
+          unifiedDeleteArmTimer = null;
+          unifiedDeleteArmedId = null;
+          renderUnifiedChatUi();
+        }, 4000);
+        renderUnifiedChatUi();
+        return;
+      }
+      disarmUnifiedDelete();
+      if (unifiedEditingMsg && unifiedEditingMsg.messageId === msgId) unifiedEditingMsg = null;
+      const res = await window.knitz.unifiedDeleteUserMessage(msgId);
+      if (!res || !res.ok) showUnifiedActionError(res);
+      renderUnifiedChatUi();
+      return;
+    }
     const copyMsgBtn = e.target.closest('[data-copy-unified-msg]');
     if (copyMsgBtn) {
       const msgId = copyMsgBtn.dataset.copyUnifiedMsg;

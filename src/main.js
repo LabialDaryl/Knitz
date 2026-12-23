@@ -4441,9 +4441,8 @@ function registerIpcHandlers() {
     return next;
   });
 
-  ipc.handle('knitz:unified-send', async (_e, payload) => {
-    if (!unifiedController) return { ok: false, error: 'Knitz Chat is not initialized.' };
-    const cleanPromptText = String((payload && payload.text) || '').trim();
+  // In project mode, record a new Knitz Chat prompt in the project context (send and edit).
+  const recordUnifiedPromptForProject = (cleanPromptText) => {
     if (isProjectActive() && cleanPromptText) {
       const uState = unifiedController.getState();
       const route = (uState && uState.nextRoute) || null;
@@ -4458,6 +4457,11 @@ function registerIpcHandlers() {
         broadcastSnapshot();
       }
     }
+  };
+
+  ipc.handle('knitz:unified-send', async (_e, payload) => {
+    if (!unifiedController) return { ok: false, error: 'Knitz Chat is not initialized.' };
+    recordUnifiedPromptForProject(String((payload && payload.text) || '').trim());
     const res = await unifiedController.sendPrompt(payload || {});
     broadcastSnapshot();
     return res;
@@ -4470,6 +4474,34 @@ function registerIpcHandlers() {
   ipc.handle('knitz:unified-retry-message', async (_e, messageId) => {
     if (!unifiedController) return { ok: false, error: 'Knitz Chat is not initialized.' };
     const res = await unifiedController.retryMessage(String(messageId || ''));
+    broadcastSnapshot();
+    return res;
+  });
+
+  // The user's own messages in Knitz Chat: edit (and re-send), send again, delete.
+  ipc.handle('knitz:unified-edit-user-message', async (_e, payload) => {
+    if (!unifiedController) return { ok: false, error: 'Knitz Chat is not initialized.' };
+    const messageId = String(payload && payload.messageId || '');
+    const text = String(payload && payload.text || '');
+    const chat = unifiedController.getActiveChat();
+    const isOwnMessage = Boolean(chat && Array.isArray(chat.messages) &&
+      chat.messages.some((m) => m && m.id === messageId && m.role === 'user'));
+    if (isOwnMessage && !unifiedController.inFlight) recordUnifiedPromptForProject(text.trim());
+    const res = await unifiedController.editUserMessage(messageId, text);
+    broadcastSnapshot();
+    return res;
+  });
+
+  ipc.handle('knitz:unified-resend-user-message', async (_e, messageId) => {
+    if (!unifiedController) return { ok: false, error: 'Knitz Chat is not initialized.' };
+    const res = await unifiedController.resendUserMessage(String(messageId || ''));
+    broadcastSnapshot();
+    return res;
+  });
+
+  ipc.handle('knitz:unified-delete-user-message', (_e, messageId) => {
+    if (!unifiedController) return { ok: false, error: 'Knitz Chat is not initialized.' };
+    const res = unifiedController.deleteUserMessage(String(messageId || ''));
     broadcastSnapshot();
     return res;
   });

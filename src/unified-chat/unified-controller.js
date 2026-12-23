@@ -1006,6 +1006,137 @@ class UnifiedChatController {
   }
 
   /**
+   * Locate one of the user's own messages in the active chat for edit / resend / delete.
+   *
+   * @param {string} messageId
+   * @returns {{ ok: true, chat: Record<string, any>, idx: number } | { ok: false, error: string }}
+   */
+  _findOwnUserMessage(messageId) {
+    if (this.inFlight) {
+      return { ok: false, error: 'Wait for the current reply to finish, or click Stop.' };
+    }
+    const chat = this.getActiveChat();
+    if (!chat || !Array.isArray(chat.messages)) {
+      return { ok: false, error: 'No chat is open.' };
+    }
+    const id = String(messageId || '');
+    const idx = id ? chat.messages.findIndex((m) => m && m.id === id && m.role === 'user') : -1;
+    if (idx < 0) {
+      return { ok: false, error: 'That message is no longer in this chat.' };
+    }
+    return { ok: true, chat, idx };
+  }
+
+  /**
+   * After the user's own history changed (edit or delete): the AI page still holds the old
+   * conversation, so the next send must start a fresh session with a handoff built from the
+   * history as it is now, and the compacted memory must not keep text that was removed.
+   *
+   * @param {Record<string, any>} chat
+   */
+  _afterOwnHistoryChanged(chat) {
+    chat.syncedViewKey = null;
+    chat.updatedAt = Date.now();
+    const arts = this.artifactStore ? this.artifactStore.listForChat(chat.id) : [];
+    refreshChatMemory(chat, arts);
+    this.closeArtifactDrawer({ silent: true });
+  }
+
+  /**
+   * Edit one of the user's own messages: replace its text, drop every later turn, and send the
+   * edited prompt again (like editing a message in Claude or ChatGPT).
+   *
+   * @param {string} messageId
+   * @param {string} newText
+   */
+  async editUserMessage(messageId, newText) {
+    const found = this._findOwnUserMessage(messageId);
+    if (!found.ok) return found;
+    const { chat, idx } = found;
+    const cleanText = String(newText || '').trim();
+    if (!cleanText) {
+      return { ok: false, error: 'Type a message first.' };
+    }
+    const userMsg = chat.messages[idx];
+    const oldText = String(userMsg.text || '');
+    // Keep an automatic title in step with the first prompt; never overwrite a renamed chat.
+    if (idx === 0 && chat.title === deriveChatTitle(oldText)) {
+      chat.title = deriveChatTitle(cleanText);
+    }
+    userMsg.text = cleanText;
+    userMsg.editedAt = Date.now();
+    chat.messages = chat.messages.slice(0, idx + 1);
+    this._afterOwnHistoryChanged(chat);
+    this._saveState();
+
+    return this._dispatchWithRotation({
+      chat,
+      userPrompt: cleanText,
+      attachments: Array.isArray(userMsg.attachments) ? userMsg.attachments : [],
+      triedKeys: new Set(),
+      failedProviders: new Set(),
+      hopsUsed: 0,
+      handedOffFrom: null,
+      interruptedPartialText: '',
+      interruptedReason: null
+    });
+  }
+
+  /**
+   * Send one of the user's own messages again unchanged: drop every later turn and re-send it.
+   *
+   * @param {string} messageId
+   */
+  async resendUserMessage(messageId) {
+    const found = this._findOwnUserMessage(messageId);
+    if (!found.ok) return found;
+    const { chat, idx } = found;
+    const userMsg = chat.messages[idx];
+    const userPrompt = String(userMsg.text || '').trim();
+    const attachments = Array.isArray(userMsg.attachments) ? userMsg.attachments : [];
+    if (!userPrompt && attachments.length === 0) {
+      return { ok: false, error: 'This message is empty.' };
+    }
+    chat.messages = chat.messages.slice(0, idx + 1);
+    this._afterOwnHistoryChanged(chat);
+    this._saveState();
+
+    return this._dispatchWithRotation({
+      chat,
+      userPrompt,
+      attachments,
+      triedKeys: new Set(),
+      failedProviders: new Set(),
+      hopsUsed: 0,
+      handedOffFrom: null,
+      interruptedPartialText: '',
+      interruptedReason: null
+    });
+  }
+
+  /**
+   * Delete one of the user's own messages together with the replies to it (every assistant
+   * message up to the next user message). Nothing is sent.
+   *
+   * @param {string} messageId
+   */
+  deleteUserMessage(messageId) {
+    const found = this._findOwnUserMessage(messageId);
+    if (!found.ok) return found;
+    const { chat, idx } = found;
+    let end = idx + 1;
+    while (end < chat.messages.length && chat.messages[end] && chat.messages[end].role !== 'user') {
+      end++;
+    }
+    const removed = end - idx;
+    chat.messages = [...chat.messages.slice(0, idx), ...chat.messages.slice(end)];
+    this._afterOwnHistoryChanged(chat);
+    this._saveState();
+    this._emitState();
+    return { ok: true, removed };
+  }
+
+  /**
    * Check whether Knitz-V1 has another ready candidate AI left to route to after a contained AI
    * encounters an error (send failure, DOM timeout, crash, captcha/login gate, or bridge error).
    * Standalone models never cross into other providers.

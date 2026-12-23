@@ -1400,6 +1400,33 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   opacity: 0.3;
   cursor: not-allowed;
 }
+/* The user's own messages: copy / edit / send again / delete, shown on hover or keyboard focus */
+.unified-user-actions {
+  align-self: flex-end;
+  padding-right: 2px;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.unified-msg-user:hover .unified-user-actions,
+.unified-msg-user:focus-within .unified-user-actions,
+.unified-user-actions:has(.is-copied),
+.unified-user-actions:has(.is-armed) {
+  opacity: 1;
+}
+.unified-msg-user:hover .unified-user-actions .unified-msg-action-btn:not(:disabled) { opacity: 1; }
+.unified-msg-delete-btn:hover:not(:disabled) { color: #f87171; }
+.unified-msg-delete-btn.is-armed {
+  width: auto;
+  padding: 0 8px;
+  opacity: 1;
+  color: #fca5a5;
+  background: rgba(248, 113, 113, 0.12);
+}
+.unified-msg-delete-confirm { font-size: 11.5px; font-weight: 600; }
+.unified-msg-user.is-editing { align-items: stretch; }
+@media (prefers-reduced-motion: reduce) {
+  .unified-user-actions { transition: none; }
+}
 .unified-msg-time {
   font-size: 11px;
   color: var(--text-muted);
