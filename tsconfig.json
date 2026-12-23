@@ -39,6 +39,7 @@
     "src/ui/activity-groups.js",
     "src/agent/mission-state.js",
     "src/ui/slash-menu.js",
+    "src/ui/onboarding.js",
     "src/agent/code-assist.js",
     "src/sso-helper.js",
     "src/linux-browsers.js",

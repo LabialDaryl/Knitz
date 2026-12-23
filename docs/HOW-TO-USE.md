@@ -8,6 +8,8 @@ The accounts in these pictures are examples. Yours will have your own names.
 
 Don't have the app yet? [Install it first, step by step with pictures](INSTALL-ON-WINDOWS.md).
 
+**Prefer a quick tour?** The first time you open Knitz, a short tour shows you the main buttons. Click **Skip** to close it. To see it again, open **Settings** (the gear at the top right), choose **Help**, then **Show the tutorial again**.
+
 ## Table of Contents
 
 - [Quick reference](#quick-reference)

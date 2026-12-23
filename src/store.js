@@ -298,6 +298,8 @@ class AccountStore {
         autoConnectSso: true,
         syncAccountSwitchAcrossProviders: false,
         hideSetupCallout: false,
+        // First-run tutorial (src/ui/onboarding.js) has been shown
+        onboardingCompleted: false,
         signInBrowser: 'auto',
         skippedUpdateVersion: '',
         knitzV1DisclosureAccepted: false,
@@ -334,6 +336,12 @@ class AccountStore {
       providerSettings: { ...base.providerSettings },
       activeAccountByProvider: { ...base.activeAccountByProvider, ...(raw.activeAccountByProvider || {}) }
     };
+
+    // The tutorial is for new installs. A saved file from before it existed belongs to someone
+    // who already uses Knitz, so they don't get it after updating (Settings > Help replays it).
+    if (!raw.preferences || typeof raw.preferences.onboardingCompleted !== 'boolean') {
+      state.preferences.onboardingCompleted = true;
+    }
 
     if (raw.providerSettings) {
       for (const pid of PROVIDER_IDS) {

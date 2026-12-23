@@ -113,6 +113,8 @@ const ids = {};
 function seedAccounts() {
   contextEngine = new ContextEngine(path.join(DATA_DIR, 'context'));
   store = new AccountStore(path.join(DATA_DIR, 'state.json'), contextEngine);
+  // A new store would open the first-run tutorial over every picture
+  store.updatePreferences({ onboardingCompleted: true });
 
   // A new store starts with an empty "Account 1"; the pictures use four named accounts instead
   const starter = store.getAccounts()[0];

@@ -14,6 +14,7 @@ Plain-language highlights of each Knitz update.
 
 ## Not released yet
 
+- **A short tour for new users:** the first time you open Knitz, it shows you the main buttons, one at a time. Skip it anytime, or see it again from **Settings → Help**.
 - **Simpler Settings:** four tabs (Chatting, Accounts, Look, Help), everyday words and clear on/off switches.
 - **Plainer wording** on other screens, such as Extra tools, problem reports and project notes.
 - **Tidier buttons:** button labels now sit in the middle.

@@ -32,6 +32,8 @@
   let searchQuery = '';
   let activeModalId = null;
   let modalReturnFocusEl = null;
+  // First-run tutorial is open (declared early: syncStageBounds reads it from the start)
+  let tourActive = false;
   const modalStack = [];
   let confirmModalResolver = null;
   let promptModalResolver = null;
@@ -863,7 +865,8 @@ function escapeHtml(str) {
       topUnifiedToggleBtn.classList.toggle('hidden', !showReturnBtn);
     }
 
-    const hideWebView = Boolean(activeModalId) || waitForAgent || unifiedVisible || !vis.showWebView ||
+    // The AI page is drawn above this HTML, so it hides while a dialog or the tutorial is open
+    const hideWebView = Boolean(activeModalId) || tourActive || waitForAgent || unifiedVisible || !vis.showWebView ||
       Boolean(handoffState && handoffState.active && handoffState.hideWebView);
     const rect = stageEl.getBoundingClientRect();
     let stageWidth = rect.width;
@@ -1361,7 +1364,8 @@ function escapeHtml(str) {
     const showConnectServices = connectedProviderCount > 0 && connectedProviderCount < enabledProviders.length;
     const showSsoCallout = ssoPendingLogins > 0 && !ssoBatchState.active;
     const hideSetupCallout = Boolean(snapshot.preferences && snapshot.preferences.hideSetupCallout);
-    ssoConnectCalloutEl.classList.toggle('hidden', hideSetupCallout || (!showConnectServices && !showSsoCallout));
+    // One prompt at a time: the setup reminder waits until the tutorial is closed
+    ssoConnectCalloutEl.classList.toggle('hidden', hideSetupCallout || tourActive || (!showConnectServices && !showSsoCallout));
     $('sso-connect-title').textContent = showConnectServices
       ? `Finish setting up ${activeAcct.label}`
       : 'Google sign-in ready';
@@ -2195,7 +2199,7 @@ function escapeHtml(str) {
     if (!shouldAutoPromptForUpdate(status)) return;
     const key = String(status.promptKey || status.version || 'available');
     if (promptedUpdateKeysThisSession.has(key)) return;
-    if (activeModalId && activeModalId !== 'modal-app-update') {
+    if (tourActive || (activeModalId && activeModalId !== 'modal-app-update')) {
       pendingAutoUpdatePrompt = true;
       return;
     }
@@ -7126,9 +7130,216 @@ $('btn-settings-check-updates').addEventListener('click', async () => {
     });
   }
 
+  /* ---------- First-run tutorial (issue #159) ---------- */
+  // Steps and words live in src/ui/onboarding.js. The AI page hides while the tour is open
+  // (see hideWebView in syncStageBounds), so the highlight can sit over any part of the window.
+  const Tour = window.KnitzOnboarding || null;
+  const tourRootEl = $('tour-root');
+  const tourSpotlightEl = $('tour-spotlight');
+  const tourCardEl = $('tour-card');
+  const tourCounterEl = $('tour-counter');
+  const tourTitleEl = $('tour-title');
+  const tourBodyEl = $('tour-body');
+  const tourTipEl = $('tour-tip');
+  const tourBackBtn = $('btn-tour-back');
+  const tourNextBtn = $('btn-tour-next');
+  const tourSkipBtn = $('btn-tour-skip');
+  let tourIndex = 0;
+  let tourReturnFocusEl = null;
+  let tourStartSidebarTab = null;
+  let tourLaunchChecked = false;
+
+  function isTourTargetVisible(el) {
+    if (!el || el.closest('.hidden')) return false;
+    // The drawer keeps its size while folded away, so check the sidebar state too
+    if (sidebarEl.classList.contains('collapsed') && el.closest('.sidebar-drawer')) return false;
+    const style = getComputedStyle(el);
+    if (style.visibility === 'hidden' || style.display === 'none') return false;
+    const r = el.getBoundingClientRect();
+    if (r.width < 4 || r.height < 4) return false;
+    return r.right > 0 && r.bottom > 0 && r.left < window.innerWidth && r.top < window.innerHeight;
+  }
+
+  // Highlight the step's button and put the card beside it, or center the card when the
+  // button can't be seen (folded sidebar, small window)
+  function placeTour() {
+    if (!tourActive) return;
+    const step = Tour.STEPS[tourIndex];
+    const targetId = Tour.resolveTarget(step, (id) => isTourTargetVisible($(id)));
+    const target = targetId ? $(targetId) : null;
+    tourRootEl.classList.toggle('tour-no-target', !target);
+    tourSpotlightEl.classList.toggle('hidden', !target);
+    tourCardEl.classList.toggle('tour-card-centered', !target);
+    if (!target) {
+      tourCardEl.style.left = '';
+      tourCardEl.style.top = '';
+      return;
+    }
+    const pad = 6;
+    const gap = 14;
+    const margin = 12;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const r = target.getBoundingClientRect();
+    const box = {
+      left: Math.max(r.left - pad, 2),
+      top: Math.max(r.top - pad, 2),
+      right: Math.min(r.right + pad, vw - 2),
+      bottom: Math.min(r.bottom + pad, vh - 2)
+    };
+    Object.assign(tourSpotlightEl.style, {
+      left: `${box.left}px`,
+      top: `${box.top}px`,
+      width: `${box.right - box.left}px`,
+      height: `${box.bottom - box.top}px`
+    });
+    const cw = tourCardEl.offsetWidth;
+    const ch = tourCardEl.offsetHeight;
+    let left;
+    let top;
+    if (box.right + gap + cw <= vw - margin) {
+      left = box.right + gap; top = box.top;
+    } else if (box.bottom + gap + ch <= vh - margin) {
+      left = box.left; top = box.bottom + gap;
+    } else if (box.top - gap - ch >= margin) {
+      left = box.left; top = box.top - gap - ch;
+    } else {
+      left = box.left - gap - cw; top = box.top;
+    }
+    left = Math.min(Math.max(left, margin), Math.max(vw - cw - margin, margin));
+    top = Math.min(Math.max(top, margin), Math.max(vh - ch - margin, margin));
+    tourCardEl.style.left = `${left}px`;
+    tourCardEl.style.top = `${top}px`;
+  }
+
+  // Build "Click **Add account**" as text plus <strong>, never as HTML
+  function fillTourText(el, text) {
+    el.replaceChildren(...Tour.splitBold(text).map((part) => {
+      if (!part.bold) return document.createTextNode(part.text);
+      const strong = document.createElement('strong');
+      strong.textContent = part.text;
+      return strong;
+    }));
+  }
+
+  function showTourStep(index) {
+    tourIndex = Math.min(Math.max(index, 0), Tour.STEPS.length - 1);
+    const step = Tour.STEPS[tourIndex];
+    if (step.sidebarTab && activeSidebarTab !== step.sidebarTab) setSidebarTab(step.sidebarTab);
+    if (providerPickerEl.open) providerPickerEl.open = false;
+    tourCounterEl.textContent = Tour.stepLabel(tourIndex);
+    tourTitleEl.textContent = step.title;
+    fillTourText(tourBodyEl, step.body);
+    tourTipEl.textContent = step.tip || '';
+    tourTipEl.classList.toggle('hidden', !step.tip);
+    tourBackBtn.disabled = tourIndex === 0;
+    tourNextBtn.textContent = Tour.isLastStep(tourIndex) ? 'Done' : 'Next';
+    placeTour();
+    // Measure again once a newly opened sidebar tab has been laid out
+    requestAnimationFrame(() => requestAnimationFrame(placeTour));
+    tourNextBtn.focus();
+  }
+
+  function startTour() {
+    if (!Tour || tourActive || !snapshot) return;
+    if (activeModalId) closeModal({ forceAll: true });
+    tourActive = true;
+    tourReturnFocusEl = document.activeElement;
+    tourStartSidebarTab = activeSidebarTab;
+    // Saved as soon as it opens, so it is shown once even if the app is closed mid-way
+    if (snapshot.preferences && snapshot.preferences.onboardingCompleted !== true) {
+      snapshot.preferences.onboardingCompleted = true;
+      Promise.resolve(window.knitz.updatePreferences({ onboardingCompleted: true })).catch(() => {});
+    }
+    tourRootEl.classList.remove('hidden');
+    renderAccounts();
+    syncStageBounds();
+    showTourStep(0);
+  }
+
+  function endTour() {
+    if (!tourActive) return;
+    tourActive = false;
+    tourRootEl.classList.add('hidden');
+    tourSpotlightEl.classList.add('hidden');
+    if (tourStartSidebarTab && activeSidebarTab !== tourStartSidebarTab) setSidebarTab(tourStartSidebarTab);
+    tourStartSidebarTab = null;
+    if (snapshot) renderAccounts();
+    syncStageBounds();
+    const back = tourReturnFocusEl;
+    tourReturnFocusEl = null;
+    if (back && typeof back.focus === 'function' && document.contains(back)) back.focus();
+    // An update notice that arrived during the tour opens now
+    if (pendingAutoUpdatePrompt && !activeModalId) {
+      pendingAutoUpdatePrompt = false;
+      requestAnimationFrame(() => maybeAutoOpenUpdateModal(latestAppUpdateStatus));
+    }
+  }
+
+  function maybeStartTourOnLaunch() {
+    if (tourLaunchChecked || !Tour || !snapshot) return;
+    if (!Tour.shouldShowOnLaunch(snapshot.preferences)) {
+      tourLaunchChecked = true;
+      return;
+    }
+    // Let a dialog or sign-in that opened first finish before the tour starts
+    if (activeModalId || (browserAuthStatus && browserAuthStatus.active)) {
+      setTimeout(maybeStartTourOnLaunch, 1500);
+      return;
+    }
+    tourLaunchChecked = true;
+    startTour();
+  }
+
+  tourNextBtn.addEventListener('click', () => {
+    if (Tour.isLastStep(tourIndex)) endTour();
+    else showTourStep(Tour.nextIndex(tourIndex));
+  });
+  tourBackBtn.addEventListener('click', () => showTourStep(Tour.prevIndex(tourIndex)));
+  tourSkipBtn.addEventListener('click', endTour);
+
+  // Runs before every other key handler while the tour is open: Esc skips, arrows and Enter
+  // move, and Tab stays on the tour's buttons
+  window.addEventListener('keydown', (e) => {
+    if (!tourActive) return;
+    e.stopPropagation();
+    if (e.key === 'Tab') {
+      e.preventDefault();
+      const items = [tourSkipBtn, tourBackBtn, tourNextBtn].filter((b) => !b.disabled);
+      const i = items.indexOf(document.activeElement);
+      const next = e.shiftKey
+        ? (i <= 0 ? items.length - 1 : i - 1)
+        : (i < 0 || i === items.length - 1 ? 0 : i + 1);
+      items[next].focus();
+      return;
+    }
+    // Enter or Space on a focused tour button presses that button
+    if ((e.key === 'Enter' || e.key === ' ') && document.activeElement &&
+        document.activeElement.tagName === 'BUTTON' && tourCardEl.contains(document.activeElement)) {
+      return;
+    }
+    const action = Tour.actionForKey(e.key);
+    if (!action) return;
+    e.preventDefault();
+    if (action === 'skip') endTour();
+    else if (action === 'back') showTourStep(Tour.prevIndex(tourIndex));
+    else tourNextBtn.click();
+  }, true);
+
+  window.addEventListener('resize', () => requestAnimationFrame(placeTour));
+  sidebarEl.addEventListener('transitionend', () => requestAnimationFrame(placeTour));
+  new ResizeObserver(() => requestAnimationFrame(placeTour)).observe(sidebarEl);
+
+  $('btn-settings-replay-tour').addEventListener('click', () => {
+    closeModal({ forceAll: true });
+    requestAnimationFrame(startTour);
+  });
+
   window.knitz.getSnapshot().then((initialSnap) => {
     snapshot = initialSnap;
     renderAll();
+    // Give the window a moment to settle so the first highlight lands in the right place
+    setTimeout(maybeStartTourOnLaunch, 600);
   });
   window.knitz.getBrowserAuthStatus().then((status) => {
     browserAuthStatus = status || { active: false };
