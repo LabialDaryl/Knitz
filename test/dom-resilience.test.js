@@ -269,21 +269,37 @@ test('runtime selector overrides prepend safely, deduplicate, and strip invalid 
       }
     });
 
+    const claudeBase = getSelectors('composer', 'claude.ai');
+    const gptBase = getSelectors('composer', 'chatgpt.com');
     setSelectorOverrides(sanitized);
     const claudeComposer = getSelectors('composer', 'claude.ai');
     assert.equal(claudeComposer[0], '.new-claude-composer');
     assert.equal(claudeComposer[1], '.shared-hotfix-composer');
-    assert.equal(claudeComposer[2], '#prompt-textarea');
+    assert.equal(claudeComposer[2], claudeBase[0]);
 
     const gptComposer = getSelectors('composer', 'chatgpt.com');
     assert.equal(gptComposer[0], '.shared-hotfix-composer');
-    assert.equal(gptComposer[1], '#prompt-textarea');
+    assert.equal(gptComposer[1], gptBase[0]);
+    assert.equal(gptBase[0], '#prompt-textarea');
 
     assert.deepEqual(getSelectorOverrides(), sanitized);
   } finally {
     clearSelectorOverrides();
   }
-  assert.equal(getSelectors('composer', 'claude.ai')[0], '#prompt-textarea');
+  assert.equal(getSelectors('composer', 'claude.ai')[0], 'div[data-testid="chat-input"][contenteditable="true"]');
+});
+
+test('Claude-specific composer/send selectors come before the shared list (#157)', () => {
+  const composer = getSelectors('composer', 'claude.ai');
+  const send = getSelectors('sendButton', 'claude.ai');
+  assert.equal(composer[0], 'div[data-testid="chat-input"][contenteditable="true"]');
+  assert.equal(send[0], 'button[data-testid="chat-input-send"]');
+  // The shared fallbacks are still there, after the Claude ones.
+  assert.ok(composer.includes('div.ProseMirror[contenteditable="true"]'));
+  assert.ok(send.indexOf('button[aria-label="Send message"]') > send.indexOf('button[data-testid="chat-input-send"]'));
+  // Other providers are unaffected.
+  assert.ok(!getSelectors('sendButton', 'chatgpt.com').includes('button[data-testid="chat-input-send"]'));
+  assert.equal(getSelectors('composer', 'chatgpt.com')[0], '#prompt-textarea');
 });
 
 /* ---------- Signed remote selector manifest ---------- */

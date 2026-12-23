@@ -78,7 +78,13 @@ const SELECTORS = {
   },
 
   // The prompt box the app types handoffs and agent prompts into
+  // Per-provider lists here are tried before the shared `any` list (see getSelectors).
   composer: {
+    // claude.ai, Dec 2026 (#157): tiptap/ProseMirror box with a stable test id
+    claude: [
+      'div[data-testid="chat-input"][contenteditable="true"]',
+      '[data-testid="chat-input"][contenteditable="true"]'
+    ],
     any: [
       '#prompt-textarea',
       'div.ProseMirror[contenteditable="true"]',
@@ -91,6 +97,11 @@ const SELECTORS = {
   },
 
   sendButton: {
+    // claude.ai, Dec 2026 (#157): test id changed from "send-button" to "chat-input-send"
+    claude: [
+      'button[data-testid="chat-input-send"]',
+      'form button[type="submit"][aria-label="Send message"]'
+    ],
     any: [
       'button[data-testid="send-button"]',
       'button[aria-label="Send message"]',
@@ -106,6 +117,8 @@ const SELECTORS = {
 
   // Visible while an answer is still being written
   stopButton: {
+    // claude.ai, Dec 2026 (#157): seen in the composer while a reply is being written
+    claude: ['button[data-testid="chat-input-stop"]'],
     any: [
       'button[data-testid="stop-button"]',
       'button[data-testid="stop-generating-button"]',
@@ -464,9 +477,9 @@ function getSelectors(feature, hostname) {
   const entry = SELECTORS[feature];
   if (!entry) return [];
   const provider = providerForHostname(hostname);
-  const base = entry.any
-    ? entry.any
-    : (provider && entry[provider] ? entry[provider] : []);
+  // Provider-specific selectors first, then the shared list (when the feature has one).
+  const providerList = provider && Array.isArray(entry[provider]) ? entry[provider] : [];
+  const base = entry.any ? [...providerList, ...entry.any] : providerList;
 
   const overrideEntry = activeSelectorOverrides[feature];
   if (!overrideEntry) return base.slice();
@@ -569,6 +582,20 @@ function createSelectorHealthTracker({ failAfter = 3 } = {}) {
       return { changed, healthy: true, missing: [] };
     }
   };
+}
+
+/**
+ * True when the page has drawn a frame recently. A background AI view (hidden, or parked
+ * outside the window) can report document.visibilityState === 'visible' while Chromium draws
+ * no frames for it, and some pages (claude.ai since Dec 2026) only add chat messages to the DOM
+ * on a drawn frame. Judging selectors on such a page raises a false "changed its page" alarm (#157).
+ * @param {number} lastFrameAt performance.now() of the last requestAnimationFrame callback (0 = never)
+ * @param {number} now performance.now()
+ * @param {number} [maxGapMs]
+ */
+function isPagePainting(lastFrameAt, now, maxGapMs = 1500) {
+  if (!Number.isFinite(lastFrameAt) || lastFrameAt <= 0) return false;
+  return now - lastFrameAt <= maxGapMs;
 }
 
 /**
@@ -724,5 +751,6 @@ module.exports = {
   clearSelectorOverrides,
   isChatPagePath,
   isConversationPath,
-  createSelectorHealthTracker
+  createSelectorHealthTracker,
+  isPagePainting
 };
