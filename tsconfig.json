@@ -46,6 +46,7 @@
     "src/unified-chat/activity-format.js",
     "src/unified-chat/chat-memory.js",
     "src/unified-chat/dom-report.js",
+    "src/unified-chat/send-failure.js",
     "src/unified-chat/artifact-store.js",
     "src/unified-chat/interruption-window.js",
     "src/unified-chat/unified-controller.js"

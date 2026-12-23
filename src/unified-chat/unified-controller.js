@@ -185,6 +185,7 @@ class UnifiedChatController {
    *       url?: string,
    *       error?: string,
    *       stage?: string,
+   *       failureCode?: string,
    *       missingSelectors?: string[],
    *       needsInterruption?: boolean,
    *       interruptionKind?: 'captcha' | 'login' | '2fa'
@@ -1255,6 +1256,7 @@ class UnifiedChatController {
           appVersion: this.appVersion,
           stage: (ack && ack.stage) || 'composer',
           missingSelectors: (ack && ack.missingSelectors) || ['composer'],
+          failureCode: (ack && ack.failureCode) || '',
           rawUrl: (ack && ack.url) || ''
         });
         this.latestDomReport = report;

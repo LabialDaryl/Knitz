@@ -20,6 +20,7 @@ const {
   isChatPagePath,
   isConversationPath,
   createSelectorHealthTracker,
+  isPagePainting,
   isFeatureVerified,
   getLimitTextPattern,
   hasPageVerdict,
@@ -51,6 +52,7 @@ const {
 const {
   FRESH_CHAT_NO_MEMORY_DIRECTIVE
 } = require('./unified-chat/chat-memory');
+const { classifySendFailure } = require('./unified-chat/send-failure');
 
 function parseArg(prefix) {
   const found = (process.argv || []).find((a) => a.startsWith(prefix));
@@ -1129,22 +1131,28 @@ ipcRenderer.on('ai-view:unified-send', async (_event, payload) => {
       });
     }
     if (requestId) {
+      // Report the step that actually failed (composer / attachments / send button / submit
+      // check) instead of always blaming the Send button (#157).
+      const failure = ok ? null : ((result && result.failure) || classifySendFailure({ editorFound: true }));
       ipcRenderer.send('ai-view:unified-send-ack', {
         requestId,
         ok,
-        stage: ok ? null : 'send',
-        missingSelectors: ok ? [] : ['sendButton'],
+        stage: failure ? failure.stage : null,
+        failureCode: failure ? failure.code : null,
+        missingSelectors: failure ? failure.missingSelectors : [],
         url: window.location.href,
         error: ok ? null : ((result && result.error) || 'Could not submit message on the AI page.')
       });
     }
   } catch (err) {
     if (requestId) {
+      const failure = classifySendFailure({ exception: true });
       ipcRenderer.send('ai-view:unified-send-ack', {
         requestId,
         ok: false,
-        stage: 'send',
-        missingSelectors: ['sendButton'],
+        stage: failure.stage,
+        failureCode: failure.code,
+        missingSelectors: failure.missingSelectors,
         url: window.location.href,
         error: err && err.message ? err.message : 'Unified message send failed.'
       });
@@ -3887,7 +3895,13 @@ async function applyHandoffToComposerAndSubmit({
   const editor = await waitForComposerElement(6500);
   if (!editor) {
     if (showOverlay) hideHandoffOverlay();
-    return { ok: false, unattachedFiles: [], attachedFilenames: [], error: 'Chat composer not ready' };
+    return {
+      ok: false,
+      unattachedFiles: [],
+      attachedFilenames: [],
+      error: 'Chat composer not ready',
+      failure: classifySendFailure({ editorFound: false })
+    };
   }
 
   handoffInProgress = true;
@@ -3949,7 +3963,12 @@ async function applyHandoffToComposerAndSubmit({
         6500,
         { isWarning: true }
       );
-      return { ok: false, unattachedFiles, attachedFilenames };
+      return {
+        ok: false,
+        unattachedFiles,
+        attachedFilenames,
+        failure: classifySendFailure({ editorFound: true, unattachedFiles: unattachedFiles.length })
+      };
     }
 
     if (badgeLabel) {
@@ -4068,7 +4087,12 @@ async function applyHandoffToComposerAndSubmit({
         }
       }
       if (!submitted) {
-        const retryBtn = findSendButton(editor);
+        // Double-send guard: only click Send again while our text is still sitting in the
+        // composer. An empty composer means the page already took the message even though the
+        // "did it send?" signals did not show up, so a second click could send it twice.
+        const liveEd = findComposerElement() || editor;
+        const stillHasText = Boolean(liveEd && liveEd.isConnected && readComposerText(liveEd).length > 0);
+        const retryBtn = stillHasText ? findSendButton(editor) : null;
         if (retryBtn && !retryBtn.disabled) {
           triggerClick(retryBtn);
           submitted = await checkSubmitted(1200);
@@ -4080,7 +4104,14 @@ async function applyHandoffToComposerAndSubmit({
           ok: false,
           unattachedFiles: [],
           attachedFilenames,
-          error: 'Could not deliver the prompt to the AI page. Open the helper window to check if sign-in or verification is needed.'
+          error: 'Could not deliver the prompt to the AI page. Open the helper window to check if sign-in or verification is needed.',
+          failure: classifySendFailure({
+            editorFound: true,
+            wroteOk,
+            sendButtonFound: Boolean(sendBtn),
+            sendButtonDisabled: Boolean(sendBtn && sendBtn.disabled),
+            submitted: false
+          })
         };
       }
     }
@@ -5053,6 +5084,16 @@ function tryAutoConnectGoogleSso() {
 const selectorHealth = createSelectorHealthTracker({ failAfter: 4 });
 let lastReportedInterruptionKey = '';
 
+// Frame heartbeat: a hidden or parked background view gets no frames even when it reports
+// visibilityState 'visible', and claude.ai only adds messages to the DOM on a drawn frame.
+// The chain pauses while no frames come and resumes by itself when the view is shown again.
+let lastPaintedFrameAt = 0;
+function beatPaintHeartbeat() {
+  lastPaintedFrameAt = performance.now();
+  requestAnimationFrame(beatPaintHeartbeat);
+}
+try { requestAnimationFrame(beatPaintHeartbeat); } catch (_) {}
+
 function checkBackgroundInterruptionState() {
   if (!document || !document.body) return;
   const { hostname, pathname, href } = window.location;
@@ -5119,6 +5160,9 @@ function checkPageSelectorHealth() {
     if (verdict.changed) reportSelectorHealth(true);
     return;
   }
+  // Not being drawn (background view): the DOM may be incomplete, so don't count misses.
+  // Keep the current verdict and the miss counts as they are until frames come again (#157).
+  if (!isPagePainting(lastPaintedFrameAt, performance.now())) return;
 
   const verdict = selectorHealth.update({
     composer: Boolean(findComposerElement()),

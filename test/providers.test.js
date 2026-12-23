@@ -36,8 +36,12 @@ test('getSelectors returns per-provider lists, shared lists, and copies', () => 
   assert.deepEqual(getSelectors('userMessage', 'chatgpt.com'), ['[data-message-author-role="user"]']);
   assert.deepEqual(getSelectors('userMessage', 'accounts.google.com'), []);
   assert.deepEqual(getSelectors('no-such-feature', 'claude.ai'), []);
-  assert.equal(getSelectors('composer', 'claude.ai')[0], '#prompt-textarea');
-  assert.deepEqual(getSelectors('composer', 'claude.ai'), getSelectors('composer', 'gemini.google.com'));
+  // Provider-specific entries come first, then the shared list (#157).
+  assert.equal(getSelectors('composer', 'gemini.google.com')[0], '#prompt-textarea');
+  assert.deepEqual(
+    getSelectors('composer', 'claude.ai'),
+    [...SELECTORS.composer.claude, ...getSelectors('composer', 'gemini.google.com')]
+  );
 
   const copy = getSelectors('sendButton', 'claude.ai');
   copy.push('mutated');

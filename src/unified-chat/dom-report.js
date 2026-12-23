@@ -10,6 +10,7 @@
  */
 
 const crypto = require('node:crypto');
+const { normalizeSendFailureCode } = require('./send-failure');
 
 const SUPPORT_EMAIL = 'support@hubforge.tech';
 const EMAIL_SCRUB_RE = /[^\s@<>()"',;:]+@[^\s@<>()"',;:]+\.[^\s@<>()"',;:]{2,}/g;
@@ -84,6 +85,7 @@ function buildSupportMailtoUrl(subject, body) {
  *   arch?: string,
  *   stage?: string,
  *   missingSelectors?: string[],
+ *   failureCode?: string,
  *   rawUrl?: string,
  *   now?: number
  * }} input
@@ -96,6 +98,8 @@ function buildDomIssueReport(input = {}) {
   const arch = scrubDiagnosticToken(input.arch || process.arch, 16);
   const rawStage = scrubDiagnosticToken(input.stage || 'page-health', 24).toLowerCase();
   const stage = ALLOWED_STAGES.has(rawStage) ? rawStage : 'page-health';
+  // Allowlisted only, so nothing page-supplied can reach the report text.
+  const failureCode = normalizeSendFailureCode(input.failureCode);
   const pagePattern = sanitizeDiagnosticUrlPattern(input.rawUrl || '');
   const createdAt = Number.isFinite(input.now) ? Number(input.now) : Date.now();
   const isoDate = new Date(createdAt).toISOString().slice(0, 10);
@@ -121,6 +125,7 @@ function buildDomIssueReport(input = {}) {
     `Knitz version: v${appVersion.replace(/^v/i, '')}`,
     `OS: ${platform} (${arch})`,
     `Failed step: ${stage}`,
+    ...(failureCode ? [`Failure detail: ${failureCode}`] : []),
     `Missing elements: ${missingLabel}`,
     `Page pattern: ${pagePattern}`,
     `Detected on: ${isoDate}`
@@ -140,12 +145,19 @@ function buildDomIssueReport(input = {}) {
 
   const mailtoUrl = buildSupportMailtoUrl(title, emailBody);
 
-  const summaryText = `${providerName} changed its website layout or returned an unexpected error, so Knitz couldn't find the ${
-    stage === 'composer' ? 'message box'
-      : stage === 'send' ? 'Send button'
-        : stage === 'stream' ? 'reply area'
-          : 'page controls'
-  }. You can open a helper window right away to continue chatting, or email this safe report directly to ${SUPPORT_EMAIL} so we can fix it.`;
+  const whatFailed =
+    failureCode === 'submit-unverified' ? "couldn't confirm your message was sent"
+      : failureCode === 'send-button-disabled' ? 'found the Send button, but it stayed disabled'
+        : failureCode === 'composer-write' ? "couldn't type into the message box"
+          : failureCode === 'attachment-upload' ? "couldn't attach your files"
+            : failureCode === 'exception' ? 'hit an unexpected error on the page'
+              : `couldn't find the ${
+                stage === 'composer' ? 'message box'
+                  : stage === 'send' ? 'Send button'
+                    : stage === 'stream' ? 'reply area'
+                      : 'page controls'
+              }`;
+  const summaryText = `${providerName} changed its website layout or returned an unexpected error, so Knitz ${whatFailed}. You can open a helper window right away to continue chatting, or email this safe report directly to ${SUPPORT_EMAIL} so we can fix it.`;
 
   return {
     id: `domrep_${crypto.randomBytes(4).toString('hex')}`,
@@ -156,6 +168,7 @@ function buildDomIssueReport(input = {}) {
     platform,
     arch,
     stage,
+    failureCode,
     missingSelectors,
     pagePattern,
     title,
