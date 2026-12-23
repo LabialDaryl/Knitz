@@ -33,6 +33,7 @@ Everything already works, so you don't have to change anything. To open Settings
 
 ## Help
 
+- **Show the tutorial again:** the short tour of the main buttons you saw the first time you opened Knitz.
 - **Check for updates**
 - **Report a problem**
 - **Terms and privacy**

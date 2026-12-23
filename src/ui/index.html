@@ -1223,6 +1223,13 @@
         <div id="settings-pane-help" class="settings-pane hidden" role="tabpanel" aria-labelledby="settings-tab-help">
           <div class="setting-row">
             <div>
+              <strong>New to Knitz?</strong>
+              <p>Take a short tour of the main buttons.</p>
+            </div>
+            <button id="btn-settings-replay-tour" class="banner-btn" type="button">Show the tutorial again</button>
+          </div>
+          <div class="setting-row">
+            <div>
               <strong>Updates</strong>
               <p id="settings-update-summary">Knitz checks for new versions by itself.</p>
             </div>
@@ -1806,9 +1813,27 @@
     <div id="history-flavor-meta" class="history-flavor-meta"></div>
     <div id="history-flavor-body" class="history-flavor-body"></div>
   </div>
+  <!-- First-run tutorial (src/ui/onboarding.js holds the steps and their words) -->
+  <div id="tour-root" class="tour-root hidden">
+    <div id="tour-spotlight" class="tour-spotlight hidden" aria-hidden="true"></div>
+    <div id="tour-card" class="tour-card" role="dialog" aria-modal="true" aria-labelledby="tour-title" aria-describedby="tour-body" tabindex="-1">
+      <p id="tour-counter" class="tour-counter" aria-live="polite"></p>
+      <h2 id="tour-title" class="tour-title"></h2>
+      <p id="tour-body" class="tour-body"></p>
+      <p id="tour-tip" class="tour-tip hidden"></p>
+      <div class="tour-actions">
+        <button id="btn-tour-skip" class="banner-btn" type="button">Skip</button>
+        <span class="tour-spacer"></span>
+        <button id="btn-tour-back" class="banner-btn" type="button">Back</button>
+        <button id="btn-tour-next" class="banner-btn primary" type="button">Next</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast-container" class="toast-container"></div>
 
   <script src="slash-menu.js"></script>
+  <script src="onboarding.js"></script>
   <script src="activity-groups.js"></script>
   <script src="renderer.js"></script>
   <script src="theme.js"></script>
